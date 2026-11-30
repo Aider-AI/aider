@@ -596,7 +596,7 @@ class Coder:
                 self.waiting_spinner = None
 
     def get_abs_fnames_content(self):
-        for fname in list(self.abs_fnames):
+        for fname in sorted(self.abs_fnames):
             content = self.io.read_text(fname)
 
             if content is None:
@@ -658,7 +658,7 @@ class Coder:
 
     def get_read_only_files_content(self):
         prompt = ""
-        for fname in self.abs_read_only_fnames:
+        for fname in sorted(self.abs_read_only_fnames):
             content = self.io.read_text(fname)
             if content is not None and not is_image_file(fname):
                 relative_fname = self.get_rel_fname(fname)

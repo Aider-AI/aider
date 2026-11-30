@@ -119,6 +119,49 @@ class TestCoder(unittest.TestCase):
         self.assertIn("file1.txt", content)
         self.assertIn("file2.txt", content)
 
+    def test_file_context_order_is_independent_of_set_iteration(self):
+        class ReverseSet(set):
+            def __iter__(self):
+                return iter(sorted(super().__iter__(), reverse=True))
+
+        with tempfile.TemporaryDirectory() as directory:
+            files = [str(Path(directory) / name) for name in ("a.py", "z.py")]
+            for fname in files:
+                Path(fname).write_text(f"# {Path(fname).name}\n")
+            coder = object.__new__(Coder)
+            coder.root = directory
+            coder.fence = ("```", "```")
+            coder.io = InputOutput(pretty=False)
+            for attribute, method in (
+                ("abs_fnames", coder.get_files_content),
+                ("abs_read_only_fnames", coder.get_read_only_files_content),
+            ):
+                with self.subTest(attribute=attribute):
+                    setattr(coder, attribute, ReverseSet(files))
+                    result = method()
+                    self.assertLess(result.index("a.py"), result.index("z.py"))
+                    setattr(coder, attribute, set(files))
+                    self.assertEqual(result, method())
+
+    def test_stable_file_context_reads_edits_and_drops_missing_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fname = Path(directory) / "reference.py"
+            fname.write_text("original\n")
+            coder = object.__new__(Coder)
+            coder.root = directory
+            coder.fence = ("```", "```")
+            coder.io = InputOutput(pretty=False)
+            coder.abs_fnames = {str(fname)}
+            coder.abs_read_only_fnames = {str(fname)}
+            self.assertIn("original", coder.get_read_only_files_content())
+            fname.write_text("updated\n")
+            self.assertIn("updated", coder.get_read_only_files_content())
+            self.assertIn("updated", coder.get_files_content())
+            fname.unlink()
+            self.assertEqual("", coder.get_read_only_files_content())
+            self.assertEqual("", coder.get_files_content())
+            self.assertEqual(set(), coder.abs_fnames)
+
     def test_check_for_filename_mentions(self):
         with GitTemporaryDirectory():
             repo = git.Repo()

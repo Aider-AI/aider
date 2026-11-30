@@ -19,6 +19,11 @@ Aider organizes the chat history to try and cache:
 - The repository map.
 - The editable files that have been added to the chat.
 
+Text files in the read-only and editable context are ordered by filename.
+Equivalent file sets therefore keep the same order even after files are removed
+and added again. File contents are still read for each request, so edits can
+change the prefix; stable ordering does not guarantee a provider cache hit.
+
 ![Prompt caching](/assets/prompt-caching.jpg)
 
 
