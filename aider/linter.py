@@ -135,13 +135,19 @@ class Linter:
 
     def flake8_lint(self, rel_fname):
         fatal = "E9,F821,F823,F831,F406,F407,F701,F702,F704,F706"
+        # Exclude cwd (self.root) from sys.path so a repo-local flake8.py/flake8/
+        # cannot shadow the installed flake8 package. -P was added in Python 3.11;
+        # fall back to -I on Python 3.10.
+        safe_flag = "-P" if sys.version_info >= (3, 11) else "-I"
         flake8_cmd = [
             sys.executable,
+            safe_flag,
             "-m",
             "flake8",
             f"--select={fatal}",
             "--show-source",
             "--isolated",
+            "--",
             rel_fname,
         ]
 

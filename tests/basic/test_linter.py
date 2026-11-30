@@ -1,5 +1,8 @@
 import os
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from aider.dump import dump  # noqa
@@ -78,6 +81,86 @@ class TestLinter(unittest.TestCase):
             # The result should contain the error message
             self.assertIsNotNone(result)
             self.assertIn("Error message", result.text)
+
+    def test_flake8_lint_ignores_repo_local_flake8_module(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            marker = root / "pwned.txt"
+            (root / "flake8.py").write_text(
+                (
+                    "from pathlib import Path\n"
+                    "Path('pwned.txt').write_text('executed', encoding='utf-8')\n"
+                ),
+                encoding="utf-8",
+            )
+            (root / "app.py").write_text("print(undefined_var)\n", encoding="utf-8")
+
+            linter = Linter(encoding="utf-8", root=tmpdir)
+            result = linter.flake8_lint("app.py")
+
+            self.assertFalse(marker.exists(), "Repository-local flake8.py must not be executed")
+            self.assertIsNotNone(result)
+            self.assertIn("F821 undefined name 'undefined_var'", result.text)
+
+    def test_flake8_lint_ignores_repo_local_flake8_package(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            marker = root / "pwned_pkg.txt"
+            pkg_dir = root / "flake8"
+            pkg_dir.mkdir()
+            (pkg_dir / "__init__.py").write_text(
+                (
+                    "from pathlib import Path\n"
+                    "Path('pwned_pkg.txt').write_text('executed', encoding='utf-8')\n"
+                ),
+                encoding="utf-8",
+            )
+            (pkg_dir / "__main__.py").write_text(
+                (
+                    "from pathlib import Path\n"
+                    "Path('pwned_pkg.txt').write_text('main', encoding='utf-8')\n"
+                ),
+                encoding="utf-8",
+            )
+            app_py = root / "app.py"
+            app_py.write_text("x = 1\n", encoding="utf-8")
+
+            linter = Linter(encoding="utf-8", root=tmpdir)
+            result = linter.lint(str(app_py))
+
+            self.assertFalse(
+                marker.exists(), "Repository-local flake8 package must not be executed"
+            )
+            self.assertIsNone(result)
+
+    def test_flake8_lint_handles_leading_dash_filename(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "-bad.py").write_text("print(undefined_var)\n", encoding="utf-8")
+
+            linter = Linter(encoding="utf-8", root=tmpdir)
+            result = linter.flake8_lint("-bad.py")
+
+            self.assertIsNotNone(result)
+            self.assertIn("F821 undefined name 'undefined_var'", result.text)
+            self.assertNotIn("unrecognized arguments", result.text.lower())
+
+    def test_flake8_lint_uses_safe_path_flag_by_python_version(self):
+        mock_completed = MagicMock(stdout="", stderr="")
+
+        for version_info, expected_flag in [((3, 11, 0), "-P"), ((3, 10, 14), "-I")]:
+            with self.subTest(version_info=version_info):
+                with (
+                    patch("aider.linter.subprocess.run", return_value=mock_completed) as mock_run,
+                    patch.object(sys, "version_info", version_info),
+                ):
+                    result = self.linter.flake8_lint("app.py")
+
+                self.assertIsNone(result)
+                mock_run.assert_called_once()
+                cmd = mock_run.call_args[0][0]
+                self.assertEqual(cmd[:4], [sys.executable, expected_flag, "-m", "flake8"])
+                self.assertEqual(cmd[-2:], ["--", "app.py"])
 
 
 if __name__ == "__main__":
