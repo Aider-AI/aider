@@ -1410,6 +1410,25 @@ class TestCommands(TestCase):
                 )
             )
 
+    def test_cmd_read_only_directory_converts_editable_files(self):
+        io = InputOutput(pretty=False, fancy_input=False, yes=True)
+        coder = Coder.create(self.GPT35, None, io, use_git=False)
+        commands = Commands(io, coder)
+        editable = Path("src/nested/editable.py")
+        reference = Path("src/reference.py")
+        other = Path("other.py")
+        editable.parent.mkdir(parents=True)
+        for path in (editable, reference, other):
+            path.touch()
+
+        commands.cmd_add(f"{editable} {other}")
+        commands.cmd_read_only("src")
+
+        self.assertEqual(coder.abs_fnames, {str(other.resolve())})
+        self.assertEqual(
+            coder.abs_read_only_fnames, {str(editable.resolve()), str(reference.resolve())}
+        )
+
     def test_cmd_read_only_from_working_dir(self):
         with GitTemporaryDirectory() as repo_dir:
             io = InputOutput(pretty=False, fancy_input=False, yes=False)
