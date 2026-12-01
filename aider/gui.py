@@ -185,10 +185,12 @@ class GUI:
         self.do_add_web_page()
 
     def do_add_files(self):
+        initial_files = self.state.initial_inchat_files
+        options = sorted(set(self.coder.get_all_relative_files()).union(initial_files))
         fnames = st.multiselect(
             "Add files to the chat",
-            self.coder.get_all_relative_files(),
-            default=self.state.initial_inchat_files,
+            options,
+            default=initial_files,
             placeholder="Files to edit",
             disabled=self.prompt_pending(),
             help=(
