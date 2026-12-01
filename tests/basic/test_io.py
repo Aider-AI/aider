@@ -1,10 +1,12 @@
 import os
 import unittest
+from io import BytesIO, TextIOWrapper
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from prompt_toolkit.completion import CompleteEvent
 from prompt_toolkit.document import Document
+from rich.console import Console
 from rich.text import Text
 
 from aider.dump import dump  # noqa: F401
@@ -382,6 +384,17 @@ class TestInputOutputMultilineMode(unittest.TestCase):
 
             # The invalid Unicode should be replaced with '?'
             self.assertEqual(converted_message, "Hello ?World")
+
+    def test_assistant_output_with_limited_console_encoding(self):
+        output = InputOutput(pretty=False, fancy_input=False)
+        for pretty in (False, True):
+            with self.subTest(pretty=pretty):
+                with TextIOWrapper(BytesIO(), encoding="cp1255") as terminal:
+                    output.console = Console(file=terminal)
+                    output.assistant_output("\u05e9\u05dc\u05d5\u05dd \u25ba", pretty=pretty)
+                    output.assistant_output("Next response", pretty=False)
+                    rendered = terminal.buffer.getvalue().decode("cp1255").strip()
+                    self.assertEqual(rendered, "\u05e9\u05dc\u05d5\u05dd ?\nNext response")
 
     def test_multiline_mode_restored_after_interrupt(self):
         """Test that multiline mode is restored after KeyboardInterrupt"""
