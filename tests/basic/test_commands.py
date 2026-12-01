@@ -6,7 +6,7 @@ import sys
 import tempfile
 from io import StringIO
 from pathlib import Path
-from unittest import TestCase, mock
+from unittest import TestCase, mock, skipIf
 
 import git
 import pyperclip
@@ -144,6 +144,20 @@ class TestCommands(TestCase):
 
             # Assert that tool_error was called with the clipboard error message
             mock_tool_error.assert_called_once_with("Failed to copy to clipboard: Clipboard error")
+
+    @skipIf(os.name == "nt", "Windows filenames cannot contain question marks")
+    def test_cmd_add_literal_in_workspace_with_question_mark(self):
+        root = Path("docs?").resolve()
+        root.mkdir()
+        os.chdir(root)
+        io = InputOutput(pretty=False, fancy_input=False, yes=True)
+        coder = Coder.create(self.GPT35, None, io, use_git=False)
+        commands = Commands(io, coder)
+        commands.cmd_add("guide.md")
+        self.assertTrue((root / "guide.md").is_file())
+        self.assertIn(str(root / "guide.md"), coder.abs_fnames)
+        commands.cmd_add("missing?.md")
+        self.assertFalse((root / "missing?.md").exists())
 
     def test_cmd_add_bad_glob(self):
         # https://github.com/Aider-AI/aider/issues/293
