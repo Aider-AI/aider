@@ -10,6 +10,7 @@ from unittest import TestCase, mock
 
 import git
 import pyperclip
+from PIL import Image
 
 from aider.coders import Coder
 from aider.commands import Commands, SwitchCoder
@@ -953,6 +954,26 @@ class TestCommands(TestCase):
                                     found_image = True
                                     break
             self.assertTrue(found_image, "Image file not found in messages to LLM")
+
+    def test_read_only_lfs_pointer_uses_text_messages(self):
+        with GitTemporaryDirectory() as repo_dir:
+            pointer = f"version https://git-lfs.github.com/spec/v1\noid sha256:{'a' * 64}\nsize 72\n"
+            image = Path(repo_dir) / "cover.png"
+            image.write_text(pointer)
+
+            for model in (self.GPT35, Model("gpt-4o")):
+                with self.subTest(model=model.name):
+                    io = InputOutput(pretty=False, fancy_input=False, yes=False)
+                    coder = Coder.create(model, None, io)
+                    Commands(io, coder).cmd_read_only(str(image))
+                    messages = coder.get_readonly_files_messages()
+                    self.assertTrue(any(pointer in m["content"] for m in messages))
+                    self.assertFalse(any(isinstance(m["content"], list) for m in messages))
+
+            # Materializing an already selected file changes its next message back to an image.
+            Image.new("RGB", (1, 1)).save(image)
+            messages = coder.get_readonly_files_messages()
+            self.assertTrue(any(isinstance(m["content"], list) for m in messages))
 
     def test_cmd_read_only_with_glob_pattern(self):
         with GitTemporaryDirectory() as repo_dir:

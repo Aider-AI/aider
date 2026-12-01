@@ -1,6 +1,7 @@
 import base64
 import functools
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -449,6 +450,26 @@ class InputOutput:
         except Exception as e:
             self.tool_error(f"{filename}: {e}")
             return
+
+    def read_reference_text(self, filename):
+        """Return text for a read-only reference, including an unmaterialized Git LFS image."""
+        if not is_image_file(filename):
+            return self.read_text(filename)
+
+        try:
+            with open(filename, "rb") as f:
+                data = f.read(1024)  # A Git LFS v1 pointer is shorter than 1024 bytes.
+        except OSError:
+            return None
+
+        if len(data) < 1024 and re.fullmatch(
+            rb"version https://git-lfs\.github\.com/spec/v1\n"
+            rb"(?:ext-[0-9]+-[a-z0-9.-]+ sha256:[0-9a-f]{64}\n)*"
+            rb"oid sha256:[0-9a-f]{64}\nsize [0-9]+\n",
+            data,
+        ):
+            return data.decode("ascii")
+        return None
 
     def read_text(self, filename, silent=False):
         if is_image_file(filename):
