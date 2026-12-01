@@ -285,6 +285,20 @@ class TestCoder(unittest.TestCase):
 
             self.assertEqual(coder.abs_fnames, set([str(fname.resolve())]))
 
+    def test_get_file_mentions_preserves_filename_underscores(self):
+        with GitTemporaryDirectory():
+            Path("_index.md").touch()
+            coder = Coder.create(
+                self.GPT35, None, InputOutput(pretty=False, yes=True), fnames=["_index.md"]
+            )
+            coder.get_addable_relative_files = MagicMock(
+                return_value={"archive/index.md", "__init__.py", "_notes.md_"}
+            )
+            self.assertEqual(coder.get_file_mentions("Fix `_index.md`."), set())
+            self.assertEqual(coder.get_file_mentions("Read __init__.py."), {"__init__.py"})
+            self.assertEqual(coder.get_file_mentions("Read _notes.md_."), {"_notes.md_"})
+            self.assertEqual(coder.get_file_mentions("Read _archive/index.md_."), {"archive/index.md"})
+
     def test_get_file_mentions_various_formats(self):
         with GitTemporaryDirectory():
             io = InputOutput(pretty=False, yes=True)

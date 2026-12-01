@@ -1718,7 +1718,7 @@ class Coder:
         words = set(word.rstrip(",.!;:?") for word in words)
 
         # strip away all kinds of quotes
-        quotes = "\"'`*_"
+        quotes = "\"'`*"
         words = set(word.strip(quotes) for word in words)
 
         if ignore_current:
@@ -1731,6 +1731,19 @@ class Coder:
             existing_basenames = {os.path.basename(f) for f in self.get_inchat_relative_files()} | {
                 os.path.basename(self.get_rel_fname(f)) for f in self.abs_read_only_fnames
             }
+
+        # Only treat paired underscores as Markdown if they do not name an actual file.
+        wrapped = {
+            word for word in words if len(word) > 2 and word.startswith("_") and word.endswith("_")
+        }
+        if wrapped:
+            literal = set(existing_basenames)
+            for path in addable_rel_fnames:
+                literal.update((path, os.path.basename(path)))
+            for word in wrapped - literal:
+                match = re.fullmatch(r"(_{1,3})(.+?)\1", word)
+                if match:
+                    words.add(match[2].strip(quotes))
 
         mentioned_rel_fnames = set()
         fname_to_rel_fnames = {}
