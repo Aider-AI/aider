@@ -824,7 +824,7 @@ class Commands:
                 all_matched_files.update(matched_files)
                 continue
 
-            if "*" in str(fname) or "?" in str(fname):
+            if "*" in word or "?" in word:
                 self.io.tool_error(
                     f"No match, and cannot create file with wildcard characters: {fname}"
                 )
