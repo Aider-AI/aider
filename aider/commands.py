@@ -356,15 +356,14 @@ class Commands:
     def cmd_lint(self, args="", fnames=None):
         "Lint and fix in-chat files or all dirty files if none in chat"
 
-        if not self.coder.repo:
-            self.io.tool_error("No git repository found.")
-            return
-
         if not fnames:
             fnames = self.coder.get_inchat_relative_files()
 
         # If still no files, get all dirty files in the repo
-        if not fnames and self.coder.repo:
+        if not fnames:
+            if not self.coder.repo:
+                self.io.tool_error("No git repository found.")
+                return
             fnames = self.coder.repo.get_dirty_files()
 
         if not fnames:
@@ -390,7 +389,7 @@ class Commands:
                 continue
 
             # Commit everything before we start fixing lint errors
-            if self.coder.repo.is_dirty() and self.coder.dirty_commits:
+            if self.coder.repo and self.coder.repo.is_dirty() and self.coder.dirty_commits:
                 self.cmd_commit("")
 
             if not lint_coder:
@@ -405,7 +404,7 @@ class Commands:
             lint_coder.run(errors)
             lint_coder.abs_fnames = set()
 
-        if lint_coder and self.coder.repo.is_dirty() and self.coder.auto_commits:
+        if lint_coder and self.coder.repo and self.coder.repo.is_dirty() and self.coder.auto_commits:
             self.cmd_commit("")
 
     def cmd_clear(self, args):
