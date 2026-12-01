@@ -1823,6 +1823,20 @@ class TestCommands(TestCase):
             mock_run.assert_called_once()
             mock_run.assert_called_once_with(question)
 
+    def test_cmd_lint_selected_files_without_git(self):
+        path = Path("selected.py").resolve()
+        path.touch()
+        io = InputOutput(pretty=False, fancy_input=False, yes=True)
+        coder = Coder.create(self.GPT35, None, io, use_git=False, fnames=[str(path)])
+        commands = Commands(io, coder)
+        with (
+            mock.patch.object(coder.linter, "lint", return_value="lint diagnostic") as lint,
+            mock.patch.object(coder, "clone") as clone,
+        ):
+            commands.cmd_lint()
+            lint.assert_called_once_with(str(path))
+            clone.return_value.run.assert_called_once_with("lint diagnostic")
+
     def test_cmd_lint_with_dirty_file(self):
         with GitTemporaryDirectory() as repo_dir:
             repo = git.Repo(repo_dir)
