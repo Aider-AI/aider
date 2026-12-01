@@ -366,6 +366,33 @@ class TestCoder(unittest.TestCase):
                         f"Failed to extract mentions from: {content}",
                     )
 
+    def test_get_file_mentions_backticked_path_with_spaces(self):
+        with GitTemporaryDirectory():
+            target = Path("docs", "phase summary.md")
+            archive = Path("archive", "summary.md")
+            repo = git.Repo()
+            for path in (target, archive):
+                path.parent.mkdir()
+                path.touch()
+                repo.git.add(str(path))
+            io = InputOutput(pretty=False, yes=True)
+            coder = Coder.create(self.GPT35, None, io, fnames=[str(target)])
+
+            mention = "`docs/phase summary.md`"
+            self.assertEqual(coder.get_file_mentions(mention), set())
+            self.assertEqual(coder.get_file_mentions(mention, ignore_current=True), {str(target)})
+            self.assertEqual(coder.get_file_mentions(f"{mention} and summary.md"), {str(archive)})
+            self.assertEqual(coder.get_file_mentions("`inspect summary.md`"), {str(archive)})
+            self.assertEqual(coder.get_file_mentions("docs/phase summary.md\n```markdown\n"), set())
+            self.assertEqual(
+                coder.get_file_mentions("docs/phase summary.md\nsummary.md"), {str(archive)}
+            )
+
+            coder.abs_fnames.clear()
+            self.assertEqual(coder.get_file_mentions(mention), {str(target)})
+            coder.abs_read_only_fnames.add(str(target.resolve()))
+            self.assertEqual(coder.get_file_mentions(mention), set())
+
     def test_get_file_mentions_multiline_backticks(self):
         with GitTemporaryDirectory():
             io = InputOutput(pretty=False, yes=True)
