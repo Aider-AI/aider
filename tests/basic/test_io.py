@@ -7,6 +7,7 @@ from prompt_toolkit.completion import CompleteEvent
 from prompt_toolkit.document import Document
 from rich.text import Text
 
+from aider.commands import Commands
 from aider.dump import dump  # noqa: F401
 from aider.io import AutoCompleter, ConfirmGroup, InputOutput
 from aider.utils import ChdirTemporaryDirectory
@@ -126,6 +127,25 @@ class TestInputOutput(unittest.TestCase):
 
             # Assert that the completions match expected results
             self.assertEqual(set(completion_texts), set(expected_completions))
+
+    def test_file_completions_skip_already_selected_paths(self):
+        with ChdirTemporaryDirectory():
+            files = ["dev one.py", "dev2.py"]
+            for name in files:
+                Path(name).touch()
+            coder = MagicMock()
+            coder.root = os.getcwd()
+            coder.get_all_relative_files.return_value = files
+            coder.abs_read_only_fnames = []
+            for command in ("/add", "/drop", "/read-only"):
+                with self.subTest(command=command):
+                    coder.get_inchat_relative_files.return_value = (
+                        files if command == "/drop" else []
+                    )
+                    completer = AutoCompleter(coder.root, [], [], Commands(None, coder), "utf-8")
+                    document = Document(f'{command} "dev one.py" dev')
+                    results = completer.get_completions(document, CompleteEvent())
+                    self.assertEqual({result.text for result in results}, {"dev2.py"})
 
     def test_autocompleter_with_non_existent_file(self):
         root = ""
