@@ -22,7 +22,7 @@ from aider.llm import litellm
 from aider.repo import ANY_GIT_ERROR
 from aider.run_cmd import run_cmd
 from aider.scrape import Scraper, install_playwright
-from aider.utils import is_image_file
+from aider.utils import is_image_file, parse_quoted_filenames
 
 from .dump import dump  # noqa: F401
 
@@ -1689,12 +1689,6 @@ def expand_subdir(file_path):
         for file in file_path.rglob("*"):
             if file.is_file():
                 yield file
-
-
-def parse_quoted_filenames(args):
-    filenames = re.findall(r"\"(.+?)\"|(\S+)", args)
-    filenames = [name for sublist in filenames for name in sublist if name]
-    return filenames
 
 
 def get_help_md():

@@ -37,7 +37,7 @@ from aider.mdstream import MarkdownStream
 
 from .dump import dump  # noqa: F401
 from .editor import pipe_editor
-from .utils import is_image_file
+from .utils import is_image_file, parse_quoted_filenames
 
 # Constants
 NOTIFICATION_MESSAGE = "Aider is waiting for your input"
@@ -165,9 +165,18 @@ class AutoCompleter(Completer):
         elif cmd not in matches:
             return
 
+        selected = set()
+        if cmd in {"/add", "/drop", "/read-only"}:
+            previous_args = text[len(words[0]) : -len(words[-1])]
+            selected = {
+                self.commands.quote_fname(name) for name in parse_quoted_filenames(previous_args)
+            }
+
         raw_completer = self.commands.get_raw_completions(cmd)
         if raw_completer:
-            yield from raw_completer(document, complete_event)
+            for completion in raw_completer(document, complete_event):
+                if completion.text not in selected:
+                    yield completion
             return
 
         if cmd not in self.command_completions:
@@ -179,7 +188,7 @@ class AutoCompleter(Completer):
         if candidates is None:
             return
 
-        candidates = [word for word in candidates if partial in word.lower()]
+        candidates = [word for word in candidates if partial in word.lower() and word not in selected]
         for candidate in sorted(candidates):
             yield Completion(candidate, start_position=-len(words[-1]))
 

@@ -1,5 +1,6 @@
 import os
 import platform
+import re
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,12 @@ from aider.dump import dump  # noqa: F401
 from aider.waiting import Spinner
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tiff", ".webp", ".pdf"}
+
+
+def parse_quoted_filenames(args):
+    filenames = re.findall(r"\"(.+?)\"|(\S+)", args)
+    filenames = [name for sublist in filenames for name in sublist if name]
+    return filenames
 
 
 class IgnorantTemporaryDirectory:
