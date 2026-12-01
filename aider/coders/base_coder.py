@@ -611,7 +611,7 @@ class Coder:
         for _fname, content in self.get_abs_fnames_content():
             all_content += content + "\n"
         for _fname in self.abs_read_only_fnames:
-            content = self.io.read_text(_fname)
+            content = self.io.read_reference_text(_fname)
             if content is not None:
                 all_content += content + "\n"
 
@@ -659,8 +659,8 @@ class Coder:
     def get_read_only_files_content(self):
         prompt = ""
         for fname in self.abs_read_only_fnames:
-            content = self.io.read_text(fname)
-            if content is not None and not is_image_file(fname):
+            content = self.io.read_reference_text(fname)
+            if content is not None:
                 relative_fname = self.get_rel_fname(fname)
                 prompt += "\n"
                 prompt += relative_fname
@@ -777,7 +777,11 @@ class Coder:
             ]
 
         # Handle image files
-        images_message = self.get_images_message(self.abs_read_only_fnames)
+        images_message = self.get_images_message(
+            fname
+            for fname in self.abs_read_only_fnames
+            if is_image_file(fname) and self.io.read_reference_text(fname) is None
+        )
         if images_message is not None:
             readonly_messages += [
                 images_message,
