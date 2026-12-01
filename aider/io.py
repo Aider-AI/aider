@@ -1038,7 +1038,15 @@ class InputOutput:
         else:
             show_resp = Text(message or "(empty response)")
 
-        self.console.print(show_resp)
+        try:
+            self.console.print(show_resp)
+        except UnicodeEncodeError:
+            # Rich retains the failed render in its buffer. Drain it before printing again.
+            with self.console.capture():
+                pass
+            encoding = self.console.encoding
+            safe_message = message.encode(encoding, errors="replace").decode(encoding)
+            self.console.print(Text(safe_message))
 
     def set_placeholder(self, placeholder):
         """Set a one-time placeholder text for the next input prompt."""
