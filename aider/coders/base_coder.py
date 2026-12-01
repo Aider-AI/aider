@@ -1712,7 +1712,37 @@ class Coder:
             ]
 
     def get_file_mentions(self, content, ignore_current=False):
-        words = set(word for word in content.split())
+        current_files = set(self.get_inchat_relative_files()) | {
+            self.get_rel_fname(f) for f in self.abs_read_only_fnames
+        }
+        if ignore_current:
+            addable_rel_fnames = self.get_all_relative_files()
+            existing_basenames = set()
+        else:
+            addable_rel_fnames = self.get_addable_relative_files()
+            existing_basenames = {os.path.basename(f) for f in current_files}
+
+        # A backticked path or a filename on its own line can contain spaces.
+        spaced_paths = {
+            f.replace("\\", "/")
+            for f in current_files.union(addable_rel_fnames)
+            if " " in f or "\t" in f
+        }
+        exact_paths = set()
+        if spaced_paths:
+
+            def extract_path(match):
+                path = (match[1] or match[2]).replace("\\", "/")
+                if path in spaced_paths:
+                    exact_paths.add(path)
+                    return " "
+                return match[0]
+
+            content = re.sub(
+                r"(?<!`)`([^`\n]+)`(?!`)|^([^`\n]+)$", extract_path, content, flags=re.MULTILINE
+            )
+
+        words = set(content.split())
 
         # drop sentence punctuation from the end
         words = set(word.rstrip(",.!;:?") for word in words)
@@ -1721,22 +1751,12 @@ class Coder:
         quotes = "\"'`*_"
         words = set(word.strip(quotes) for word in words)
 
-        if ignore_current:
-            addable_rel_fnames = self.get_all_relative_files()
-            existing_basenames = {}
-        else:
-            addable_rel_fnames = self.get_addable_relative_files()
-
-            # Get basenames of files already in chat or read-only
-            existing_basenames = {os.path.basename(f) for f in self.get_inchat_relative_files()} | {
-                os.path.basename(self.get_rel_fname(f)) for f in self.abs_read_only_fnames
-            }
+        normalized_words = {word.replace("\\", "/") for word in words} | exact_paths
 
         mentioned_rel_fnames = set()
         fname_to_rel_fnames = {}
         for rel_fname in addable_rel_fnames:
             normalized_rel_fname = rel_fname.replace("\\", "/")
-            normalized_words = set(word.replace("\\", "/") for word in words)
             if normalized_rel_fname in normalized_words:
                 mentioned_rel_fnames.add(rel_fname)
 
