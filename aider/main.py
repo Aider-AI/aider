@@ -774,11 +774,9 @@ def main(argv=None, input=None, output=None, force_git_root=None, return_coder=F
             alias, model = parts
             models.MODEL_ALIASES[alias.strip()] = model.strip()
 
-    selected_model_name = select_default_model(args, io, analytics)
+    allow_oauth = sys.stdin.isatty() and args.message is None and args.message_file is None
+    selected_model_name = select_default_model(args, io, analytics, allow_oauth=allow_oauth)
     if not selected_model_name:
-        # Error message and analytics event are handled within select_default_model
-        # It might have already offered OAuth if no model/keys were found.
-        # If it failed here, we exit.
         return 1
     args.model = selected_model_name  # Update args with the selected model
 
@@ -788,6 +786,12 @@ def main(argv=None, input=None, output=None, force_git_root=None, return_coder=F
             f"The specified model '{args.model}' requires an OpenRouter API key, which was not"
             " found."
         )
+        if not allow_oauth:
+            io.tool_error(
+                f"Set OPENROUTER_API_KEY before running non-interactively. {urls.models_and_keys}"
+            )
+            analytics.event("exit", reason="OpenRouter key missing for non-interactive run")
+            return 1
         # Attempt OAuth flow because the specific model needs it
         if offer_openrouter_oauth(io, analytics):
             # OAuth succeeded, the key should now be in os.environ.

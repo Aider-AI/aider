@@ -1114,7 +1114,10 @@ class TestMain(TestCase):
             del os.environ["GEMINI_API_KEY"]
 
             # Test no API keys - should offer OpenRouter OAuth
-            with patch("aider.onboarding.offer_openrouter_oauth") as mock_offer_oauth:
+            with (
+                patch("sys.stdin.isatty", return_value=True),
+                patch("aider.onboarding.offer_openrouter_oauth") as mock_offer_oauth,
+            ):
                 mock_offer_oauth.return_value = None  # Simulate user declining or failure
                 result = main(["--exit", "--yes"], input=DummyInput(), output=DummyOutput())
                 self.assertEqual(result, 1)  # Expect failure since no model could be selected
@@ -1131,6 +1134,35 @@ class TestMain(TestCase):
             self.assertIn("sonnet", coder.main_model.name.lower())
             del os.environ["ANTHROPIC_API_KEY"]
             del os.environ["OPENAI_API_KEY"]
+
+    def test_noninteractive_startup_skips_openrouter_oauth(self):
+        cases = [
+            (False, []),
+            (True, ["--message", "hello"]),
+            (True, ["--message-file", "prompt.txt"]),
+            (False, ["--model", "openrouter/anthropic/claude-sonnet-4"]),
+        ]
+        env = {
+            "HOME": self.homedir_obj.name,
+            "AIDER_ANALYTICS": "false",
+            "AIDER_CHECK_UPDATE": "false",
+        }
+        for isatty, args in cases:
+            with self.subTest(isatty=isatty, args=args):
+                self.mock_webbrowser.reset_mock()
+                with (
+                    patch.dict(os.environ, env, clear=True),
+                    patch("sys.stdin.isatty", return_value=isatty),
+                    patch(
+                        "aider.onboarding.start_openrouter_oauth_flow", return_value=None
+                    ) as oauth,
+                ):
+                    result = main(
+                        ["--no-git", "--yes", *args], input=DummyInput(), output=DummyOutput()
+                    )
+                self.assertEqual(result, 1)
+                oauth.assert_not_called()
+                self.mock_webbrowser.assert_not_called()
 
     def test_chat_language_spanish(self):
         with GitTemporaryDirectory():

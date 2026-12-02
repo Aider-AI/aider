@@ -113,7 +113,7 @@ def offer_openrouter_oauth(io, analytics):
     return False
 
 
-def select_default_model(args, io, analytics):
+def select_default_model(args, io, analytics, *, allow_oauth=True):
     """
     Selects a default model based on available API keys if no model is specified.
     Offers OAuth flow for OpenRouter if no keys are found.
@@ -122,6 +122,7 @@ def select_default_model(args, io, analytics):
         args: The command line arguments object.
         io: The InputOutput object for user interaction.
         analytics: The Analytics object for tracking events.
+        allow_oauth: Whether to offer interactive browser-based model setup.
 
     Returns:
         The name of the selected model, or None if no suitable default is found.
@@ -137,6 +138,13 @@ def select_default_model(args, io, analytics):
 
     no_model_msg = "No LLM model was specified and no API keys were provided."
     io.tool_warning(no_model_msg)
+
+    if not allow_oauth:
+        io.tool_output(
+            "Configure a model and API key before running non-interactively."
+            f" {urls.models_and_keys}"
+        )
+        return None
 
     # Try OAuth if no model was detected
     offer_openrouter_oauth(io, analytics)
