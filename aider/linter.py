@@ -135,13 +135,27 @@ class Linter:
 
     def flake8_lint(self, rel_fname):
         fatal = "E9,F821,F823,F831,F406,F407,F701,F702,F704,F706"
+        # Remove the repository root from module resolution before loading
+        # Flake8, including aliases such as a relative PYTHONPATH="." entry.
+        # Python 3.11+ also supports -P to suppress the implicit cwd entry.
+        launcher = (
+            "import os, sys; "
+            "cwd = os.path.realpath(os.getcwd()); "
+            "sys.path[:] = [entry for entry in sys.path "
+            "if os.path.realpath(entry or cwd) != cwd]; "
+            "import runpy; "
+            "runpy.run_module('flake8', run_name='__main__', alter_sys=True)"
+        )
+        python_args = ["-P"] if sys.version_info >= (3, 11) else []
+        python_args.extend(["-c", launcher])
+
         flake8_cmd = [
             sys.executable,
-            "-m",
-            "flake8",
+            *python_args,
             f"--select={fatal}",
             "--show-source",
             "--isolated",
+            "--",
             rel_fname,
         ]
 
