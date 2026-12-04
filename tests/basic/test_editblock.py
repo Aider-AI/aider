@@ -360,6 +360,70 @@ creating a new file
             content = Path("newfile.txt").read_text(encoding="utf-8")
             self.assertEqual(content, "creating a new file\n")
 
+    def test_empty_replacement_preserves_matched_path(self):
+        for source, search in (
+            ("remove me\n", "remove me\n"),
+            ("    remove me\n", "remove me\n"),
+        ):
+            with self.subTest(source=source), ChdirTemporaryDirectory():
+                target = Path("target.txt")
+                neighbor = Path("neighbor.txt")
+                target.write_text(source, encoding="utf-8")
+                neighbor.write_text(search + "keep me\n", encoding="utf-8")
+                coder = Coder.create(
+                    self.GPT35,
+                    "diff",
+                    use_git=False,
+                    io=InputOutput(yes=True),
+                    fnames=[str(target), str(neighbor)],
+                )
+                coder.partial_response_content = (
+                    f"target.txt\n<<<<<<< SEARCH\n{search}=======\n>>>>>>> REPLACE\n"
+                )
+                edits = coder.get_edits()
+
+                self.assertEqual(coder.apply_edits_dry_run(edits), edits)
+                self.assertEqual(target.read_text(encoding="utf-8"), source)
+                self.assertEqual(neighbor.read_text(encoding="utf-8"), search + "keep me\n")
+
+                coder.apply_edits(edits)
+
+                self.assertEqual(target.read_bytes(), b"")
+                self.assertEqual(neighbor.read_text(encoding="utf-8"), search + "keep me\n")
+
+    def test_empty_replacement_of_single_file(self):
+        with ChdirTemporaryDirectory():
+            target = Path("target.txt")
+            target.write_text("only line\n", encoding="utf-8")
+            coder = Coder.create(
+                self.GPT35,
+                "diff",
+                use_git=False,
+                io=InputOutput(yes=True),
+                fnames=[str(target)],
+            )
+            coder.apply_edits([("target.txt", "only line\n", "")])
+
+            self.assertEqual(target.read_bytes(), b"")
+
+    def test_empty_replacement_can_use_fallback_after_a_real_miss(self):
+        with ChdirTemporaryDirectory():
+            target = Path("target.txt")
+            neighbor = Path("neighbor.txt")
+            target.write_text("keep me\n", encoding="utf-8")
+            neighbor.write_text("only line\n", encoding="utf-8")
+            coder = Coder.create(
+                self.GPT35,
+                "diff",
+                use_git=False,
+                io=InputOutput(yes=True),
+                fnames=[str(target), str(neighbor)],
+            )
+            coder.apply_edits([("target.txt", "only line\n", "")])
+
+            self.assertEqual(target.read_text(encoding="utf-8"), "keep me\n")
+            self.assertEqual(neighbor.read_bytes(), b"")
+
     def test_full_edit(self):
         # Create a few temporary files
         _, file1 = tempfile.mkstemp()
