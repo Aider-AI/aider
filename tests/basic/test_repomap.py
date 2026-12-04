@@ -1,17 +1,93 @@
 import difflib
 import os
 import re
+import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import git
+from diskcache import Cache
+from grep_ast.tsl import get_parser
+from tree_sitter import Query
 
+from aider import repomap as repomap_module
 from aider.dump import dump  # noqa: F401
 from aider.io import InputOutput
 from aider.models import Model
 from aider.repomap import RepoMap
 from aider.utils import GitTemporaryDirectory, IgnorantTemporaryDirectory
+
+
+class TestRepoMapQueries(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        self.repo_map = RepoMap(root=str(self.root), io=InputOutput())
+
+    def tearDown(self):
+        self.repo_map.TAGS_CACHE.close()
+        self.directory.cleanup()
+
+    def test_reuses_query_across_files_and_source_changes(self):
+        examples = (
+            ("forecast.py", "forecast_five"),
+            ("demand.py", "demand"),
+            ("forecast.py", "forecast_seven"),
+        )
+        with mock.patch("aider.repomap.Query", wraps=Query) as compile_query:
+            for filename, name in examples:
+                path = self.root / filename
+                path.write_text(f"def {name}(values):\n    return values[-7:]\n")
+                tags = list(self.repo_map.get_tags_raw(str(path), path.name))
+                self.assertEqual({t.name for t in tags if t.kind == "def"}, {name})
+        self.assertEqual(compile_query.call_count, 1)
+
+    def test_queries_are_separate_for_each_language(self):
+        examples = (
+            ("forecast.py", "def forecast():\n    return 1\n", "forecast"),
+            ("demand.c", "int demand(void) { return 1; }\n", "demand"),
+        )
+        with mock.patch("aider.repomap.Query", wraps=Query) as compile_query:
+            for filename, content, name in examples:
+                path = self.root / filename
+                path.write_text(content)
+                tags = list(self.repo_map.get_tags_raw(str(path), path.name))
+                self.assertIn(name, {t.name for t in tags if t.kind == "def"})
+        self.assertEqual(compile_query.call_count, 2)
+
+    def test_complete_captures_with_empty_group_for_both_backends(self):
+        path = self.root / "forecast.py"
+        names = ["temperature", "supply", "demand"]
+        code = "\n".join(f"def {name}():\n    return 1\n" for name in names)
+        path.write_text(code)
+        tree = get_parser("python").parse(code.encode())
+        nodes = [child.child_by_field_name("name") for child in tree.root_node.named_children]
+        query_path = repomap_module.get_scm_fname("python")
+        captures = {"unused.empty": [], "name.definition.function": nodes}
+        for using_tsl_pack in (False, True):
+            with self.subTest(using_tsl_pack=using_tsl_pack):
+                with (
+                    mock.patch("aider.repomap.USING_TSL_PACK", using_tsl_pack),
+                    mock.patch("aider.repomap.get_scm_fname", return_value=query_path),
+                    mock.patch.object(self.repo_map, "_run_captures", return_value=captures),
+                ):
+                    tags = list(self.repo_map.get_tags_raw(str(path), path.name))
+                self.assertCountEqual(
+                    [(t.name, t.line) for t in tags if t.kind == "def"],
+                    list(zip(names, (0, 3, 6))),
+                )
+
+    def test_old_mtime_valid_capture_caches_are_not_reused(self):
+        path = self.root / "forecast.py"
+        path.write_text("def forecast_seven():\n    return 7\n")
+        stale = [repomap_module.Tag(path.name, str(path), 0, "missing_capture", "def")]
+        for version in (3, 4):
+            with Cache(str(self.root / f".aider.tags.cache.v{version}")) as old:
+                old[str(path)] = {"mtime": path.stat().st_mtime, "data": stale}
+        tags = self.repo_map.get_tags(str(path), path.name)
+        self.assertEqual([t.name for t in tags if t.kind == "def"], ["forecast_seven"])
 
 
 class TestRepoMap(unittest.TestCase):
