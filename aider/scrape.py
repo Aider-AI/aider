@@ -104,7 +104,13 @@ class Scraper:
         """
 
         if self.playwright_available:
-            content, mime_type = self.scrape_with_playwright(url)
+            try:
+                content, mime_type = self.scrape_with_playwright(url)
+            except ImportError as e:
+                # A broken playwright install (e.g. a DLL load failure) must not kill the session.
+                self.playwright_available = False
+                self.print_error(str(e))
+                content, mime_type = self.scrape_with_httpx(url)
         else:
             content, mime_type = self.scrape_with_httpx(url)
 

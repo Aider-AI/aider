@@ -137,3 +137,19 @@ def test_commands_web_disable_playwright(monkeypatch):
     # Should output scraping and added to chat
     assert any("Scraping" in msg for msg in io.outputs)
     assert any("added to chat" in msg for msg in io.outputs)
+
+
+def test_scraper_falls_back_to_httpx_on_playwright_import_error():
+    # Windows: `import playwright` works but playwright.sync_api fails to load a DLL.
+    io = DummyIO()
+    scraper = Scraper(print_error=io.tool_error, playwright_available=True)
+
+    def broken_playwright(url):
+        raise ImportError("DLL load failed while importing _greenlet")
+
+    scraper.scrape_with_playwright = broken_playwright
+    scraper.scrape_with_httpx = lambda url: ("plain text", "text/plain")
+
+    assert scraper.scrape("http://example.com") == "plain text"
+    assert scraper.playwright_available is False
+    assert any("DLL load failed while importing _greenlet" in o for o in io.outputs)
