@@ -67,6 +67,11 @@ cog.out(get_help_md())
 
 <!--[[[end]]]-->
 
+`/git` runs in the repository directory selected by aider, even if you launched
+aider elsewhere. A failed command reports its exit code and displays Git's
+output. Neither the output nor the failure is added to the model's chat context.
+Use `/run` if you want to optionally include command output in the chat.
+
 {: .tip }
 You can easily re-send commands or messages.
 Use the up arrow ⬆ to scroll back

@@ -978,10 +978,13 @@ class Commands:
                 text=True,
                 env=env,
                 shell=True,
+                cwd=self.coder.root,
                 encoding=self.io.encoding,
                 errors="replace",
             )
             combined_output = result.stdout
+            if result.returncode:
+                self.io.tool_error(f"/git command failed with exit code {result.returncode}")
         except Exception as e:
             self.io.tool_error(f"Error running /git command: {e}")
 
