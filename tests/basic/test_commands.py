@@ -362,6 +362,43 @@ class TestCommands(TestCase):
             files_in_repo = repo.git.ls_files()
             self.assertIn("test.txt", files_in_repo)
 
+    def test_cmd_git_uses_coder_root(self):
+        io = mock.Mock(encoding="utf-8")
+        with GitTemporaryDirectory() as tempdir:
+            root = Path(tempdir) / "selected repo"
+            root.mkdir()
+            selected = git.Repo.init(root)
+            (root / "test.txt").write_text("selected")
+            Path("test.txt").write_text("launch directory")
+            launch = git.Repo(tempdir)
+            coder = mock.Mock(root=str(root), done_messages=[], cur_messages=[])
+            commands = Commands(io, coder)
+
+            self.assertIsNone(commands.cmd_git("add test.txt"))
+
+            self.assertEqual(selected.git.diff("--cached", "--name-only"), "test.txt")
+            self.assertEqual(launch.git.diff("--cached", "--name-only"), "")
+            self.assertEqual(Path("test.txt").read_text(), "launch directory")
+            self.assertEqual(coder.done_messages, [])
+            self.assertEqual(coder.cur_messages, [])
+            io.tool_error.assert_not_called()
+            selected.close()
+            launch.close()
+
+    def test_cmd_git_reports_failed_command(self):
+        io = mock.Mock(encoding="utf-8")
+        with GitTemporaryDirectory() as tempdir:
+            coder = mock.Mock(root=tempdir, done_messages=[], cur_messages=[])
+            commands = Commands(io, coder)
+
+            self.assertIsNone(commands.cmd_git("aider-nonexistent-subcommand"))
+
+            io.tool_error.assert_called_once_with("/git command failed with exit code 1")
+            output = io.tool_output.call_args.args[0]
+            self.assertIn("aider-nonexistent-subcommand", output)
+            self.assertEqual(coder.done_messages, [])
+            self.assertEqual(coder.cur_messages, [])
+
     def test_cmd_tokens(self):
         # Initialize the Commands and InputOutput objects
         io = InputOutput(pretty=False, fancy_input=False, yes=True)
