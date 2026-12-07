@@ -362,6 +362,22 @@ class TestCommands(TestCase):
             files_in_repo = repo.git.ls_files()
             self.assertIn("test.txt", files_in_repo)
 
+    def test_cmd_git_uses_repo_root_and_reports_failure_status(self):
+        io = InputOutput(pretty=False, fancy_input=False, yes=True)
+        coder = Coder.create(self.GPT35, None, io)
+        commands = Commands(io, coder)
+        result = mock.Mock(returncode=128, stdout="fatal")
+
+        with (
+            mock.patch("aider.commands.subprocess.run", return_value=result) as run,
+            mock.patch.object(io, "tool_error") as tool_error,
+        ):
+            os.chdir(self.original_cwd)
+            commands.cmd_git("status")
+
+        self.assertEqual(run.call_args.kwargs["cwd"], coder.root)
+        tool_error.assert_called_once_with("Git command failed with exit code 128")
+
     def test_cmd_tokens(self):
         # Initialize the Commands and InputOutput objects
         io = InputOutput(pretty=False, fancy_input=False, yes=True)
