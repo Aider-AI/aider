@@ -49,6 +49,46 @@ class TestUtils(unittest.TestCase):
         lines = [r"\windows__init__.py", "```"]
         self.assertEqual(eb.find_filename(lines, fence, valid_fnames), r"\windows\__init__.py")
 
+    def test_ambiguous_basename_is_independent_of_file_order(self):
+        files = ["backend/config.py", "frontend/config.py"]
+        for valid_fnames in (files, list(reversed(files))):
+            with self.subTest(valid_fnames=valid_fnames):
+                with self.assertRaisesRegex(ValueError, "Ambiguous filename"):
+                    eb.find_filename(["config.py", "```python"], ("```", "```"), valid_fnames)
+                self.assertEqual(
+                    eb.find_filename(
+                        ["frontend/config.py", "```python"], ("```", "```"), valid_fnames
+                    ),
+                    "frontend/config.py",
+                )
+
+    def test_ambiguous_basename_requests_explicit_path(self):
+        with ChdirTemporaryDirectory():
+            files = ["backend/config.py", "frontend/config.py"]
+            for filename in files:
+                Path(filename).parent.mkdir()
+                Path(filename).write_text("enabled = False\n")
+            coder = Coder.create(
+                self.GPT35, "diff", use_git=False, io=InputOutput(yes=True), fnames=files
+            )
+            coder.partial_response_content = (
+                "config.py\n```python\n<<<<<<< SEARCH\nenabled = False\n"
+                "=======\nenabled = True\n>>>>>>> REPLACE\n```\n"
+            )
+            coder.apply_updates()
+            for filename in files:
+                self.assertEqual(Path(filename).read_text(), "enabled = False\n")
+            self.assertIn("Ambiguous filename", coder.reflected_message)
+            for filename in files:
+                self.assertIn(filename, coder.reflected_message)
+
+            coder.partial_response_content = coder.partial_response_content.replace(
+                "config.py\n", "frontend/config.py\n", 1
+            )
+            coder.apply_updates()
+            self.assertEqual(Path("backend/config.py").read_text(), "enabled = False\n")
+            self.assertEqual(Path("frontend/config.py").read_text(), "enabled = True\n")
+
     # fuzzy logic disabled v0.11.2-dev
     def __test_replace_most_similar_chunk(self):
         whole = "This is a sample text.\nAnother line of text.\nYet another line.\n"
