@@ -580,9 +580,13 @@ def find_filename(lines, fence, valid_fnames):
 
     # Check for partial match (basename match)
     for fname in filenames:
-        for vfn in valid_fnames:
-            if fname == Path(vfn).name:
-                return vfn
+        matches = [vfn for vfn in valid_fnames if fname == Path(vfn).name]
+        if len(matches) > 1:
+            raise ValueError(
+                f"Ambiguous filename {fname!r}. Use a full path from: {', '.join(matches)}"
+            )
+        if matches:
+            return matches[0]
 
     # Perform fuzzy matching with valid_fnames
     for fname in filenames:
