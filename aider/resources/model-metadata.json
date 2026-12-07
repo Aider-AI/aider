@@ -711,5 +711,48 @@
   "together_ai/Qwen/Qwen3-235B-A22B-fp8-tput": {
         "input_cost_per_token": 0.0000002,
         "output_cost_per_token": 0.0000006,
-  }
+  },
+    "outrcore/qwen/qwen3.8-27b": {
+        "max_tokens": 65536,
+        "max_input_tokens": 262144,
+        "max_output_tokens": 65536,
+        "input_cost_per_token": 0.00000005,
+        "input_cost_per_token_cache_hit": 0.000000012,
+        "cache_read_input_token_cost": 0.000000012,
+        "output_cost_per_token": 0.00000125,
+        "litellm_provider": "outrcore",
+        "mode": "chat",
+        "supports_function_calling": true,
+        "supports_tool_choice": true,
+        "supports_prompt_caching": true
+    },
+    "outrcore/ornith-ai/Ornith-1.5-35B-A3B": {
+        "max_tokens": 32768,
+        "max_input_tokens": 131072,
+        "max_output_tokens": 32768,
+        "input_cost_per_token": 0.00000015,
+        "input_cost_per_token_cache_hit": 0.00000002,
+        "cache_read_input_token_cost": 0.00000002,
+        "output_cost_per_token": 0.00000075,
+        "litellm_provider": "outrcore",
+        "mode": "chat",
+        "supports_function_calling": true,
+        "supports_tool_choice": true,
+        "supports_prompt_caching": true
+    },
+    "outrcore/thinkingmachines/Inkling-2-Mini": {
+        "max_tokens": 32768,
+        "max_input_tokens": 131072,
+        "max_output_tokens": 32768,
+        "input_cost_per_token": 0.00000008,
+        "input_cost_per_token_cache_hit": 0.000000015,
+        "cache_read_input_token_cost": 0.000000015,
+        "output_cost_per_token": 0.0000005,
+        "litellm_provider": "outrcore",
+        "mode": "chat",
+        "supports_function_calling": true,
+        "supports_vision": true,
+        "supports_tool_choice": true,
+        "supports_prompt_caching": true
+    }
 }
