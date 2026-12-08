@@ -235,16 +235,28 @@ def run_install(cmd):
         )
         spinner = Spinner("Installing...")
 
-        while True:
-            char = process.stdout.read(1)
-            if not char:
-                break
+        try:
+            while True:
+                char = process.stdout.read(1)
+                if not char:
+                    break
 
-            output.append(char)
-            spinner.step()
+                output.append(char)
+                spinner.step()
 
-        spinner.end()
-        return_code = process.wait()
+            return_code = process.wait()
+        finally:
+            try:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+            finally:
+                process.stdout.close()
+                spinner.end()
         output = "".join(output)
 
         if return_code == 0:
