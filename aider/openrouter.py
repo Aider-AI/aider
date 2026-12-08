@@ -15,6 +15,8 @@ from typing import Dict
 
 import requests
 
+from aider.models_metadata import report as report_models_metadata
+
 
 def _cost_per_token(val: str | None) -> float | None:
     """Convert a price string (USD per token) to a float."""
@@ -36,6 +38,7 @@ class OpenRouterModelManager:
         self.content: Dict | None = None
         self.verify_ssl: bool = True
         self._cache_loaded = False
+        self._metadata_checked = False
 
     # ------------------------------------------------------------------ #
     # Public API                                                         #
@@ -92,6 +95,10 @@ class OpenRouterModelManager:
         self._load_cache()
         if not self.content:
             self._update_cache()
+        if not self._metadata_checked:
+            self._metadata_checked = True
+            for line in report_models_metadata(self.content or {}):
+                print(line)
 
     def _load_cache(self) -> None:
         if self._cache_loaded:
