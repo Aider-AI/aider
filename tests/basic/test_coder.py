@@ -2,6 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import git
@@ -1168,6 +1169,73 @@ This command will print 'Hello, World!' to the console."""
             # Verify messages are still in valid state
             sanity_check_messages(coder.cur_messages)
             self.assertEqual(coder.cur_messages[-1]["role"], "assistant")
+
+    @patch("aider.coders.base_coder.litellm.completion_cost")
+    @patch("aider.models.litellm.completion")
+    def test_ollama_context_allocation_does_not_change_reported_usage_or_cost(
+        self, mock_completion, mock_cost
+    ):
+        completion = SimpleNamespace(
+            usage=SimpleNamespace(
+                prompt_tokens=100, completion_tokens=20, cache_read_input_tokens=30
+            )
+        )
+        mock_completion.return_value = completion
+        messages = [{"role": "user", "content": "Hello"}]
+        for provider in ("ollama", "ollama_chat"):
+            for reported_cost in (0, 0.42):
+                with self.subTest(provider=provider, reported_cost=reported_cost):
+                    with GitTemporaryDirectory():
+                        model = Model(f"{provider}/llama3")
+                        model.info = {"input_cost_per_token": 0.01, "output_cost_per_token": 0.02}
+                        coder = Coder.create(model, "whole", io=MagicMock(), use_git=False)
+                        coder.event = MagicMock()
+                        mock_cost.return_value = reported_cost
+                        expected_cost = reported_cost or 1.43
+                        with patch.object(model, "token_count", side_effect=(1639, 1640)):
+                            for index, context in enumerate((10240, 12288), start=1):
+                                _, result = model.send_completion(messages, None, stream=False)
+                                self.assertEqual(
+                                    mock_completion.call_args.kwargs["num_ctx"], context
+                                )
+                                coder.calculate_and_show_tokens_and_cost(messages, result)
+                                self.assertEqual(coder.message_tokens_sent, 100)
+                                self.assertEqual(coder.message_tokens_received, 20)
+                                self.assertIn("30 cache hit", coder.usage_report)
+                                self.assertAlmostEqual(coder.message_cost, expected_cost)
+                                self.assertAlmostEqual(coder.total_cost, expected_cost * index)
+                                mock_cost.assert_called_with(completion_response=completion)
+                                coder.show_usage_report()
+                                self.assertEqual(coder.total_tokens_sent, 100 * index)
+                                self.assertEqual(coder.total_tokens_received, 20 * index)
+                                event = coder.event.call_args.kwargs
+                                self.assertEqual(event["prompt_tokens"], 100)
+                                self.assertEqual(event["completion_tokens"], 20)
+                                self.assertEqual(event["total_tokens"], 120)
+                                self.assertAlmostEqual(event["cost"], expected_cost)
+
+    @patch("aider.coders.base_coder.litellm.completion_cost", return_value=0)
+    @patch("aider.models.litellm.completion")
+    def test_ollama_context_allocation_does_not_replace_missing_usage_estimate(
+        self, mock_completion, mock_cost
+    ):
+        mock_completion.return_value = SimpleNamespace(usage=None)
+        messages = [{"role": "user", "content": "Hello"}]
+        with GitTemporaryDirectory():
+            model = Model("ollama_chat/llama3")
+            model.info = {"input_cost_per_token": 0.01, "output_cost_per_token": 0.02}
+            coder = Coder.create(model, "whole", io=MagicMock(), use_git=False)
+            coder.partial_response_content = "Generated answer"
+            for estimate, context in ((1639, 10240), (1640, 12288)):
+                with self.subTest(estimate=estimate):
+                    with patch.object(model, "token_count", side_effect=(estimate, 100, 20)):
+                        _, result = model.send_completion(messages, None, stream=False)
+                        self.assertEqual(mock_completion.call_args.kwargs["num_ctx"], context)
+                        coder.calculate_and_show_tokens_and_cost(messages, result)
+                    self.assertAlmostEqual(coder.message_cost, 1.4)
+                    self.assertEqual(coder.message_tokens_sent, 100)
+                    self.assertEqual(coder.message_tokens_received, 20)
+                    coder.show_usage_report()
 
     def test_token_limit_error_handling(self):
         with GitTemporaryDirectory():
