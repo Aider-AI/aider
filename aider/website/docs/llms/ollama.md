@@ -69,6 +69,14 @@ reloads and allowing reuse of its prompt KV cache. This can allocate up to
 boundary still changes the context size and may reload the runner.
 An explicitly configured `num_ctx` is passed through unchanged.
 
+`num_ctx` reserves context/KV capacity; it is not the number of input or
+cache-read tokens consumed or billed. Rounding across a block boundary does
+not add the reserved capacity to token usage or cost reports. Aider uses
+reported prompt, output, and cache usage when available, or estimates message
+and output tokens when usage is absent, independently of this allocation.
+Local Ollama KV reuse does not itself imply a billable cache-read count or
+monetary savings.
+
 If you'd like you can configure a fixed sized context window instead
 with an
 [`.aider.model.settings.yml` file](https://aider.chat/docs/config/adv-model-settings.html#model-settings)
@@ -96,6 +104,16 @@ Measure full generation and repair requests, and execute checks on the final
 code. Report failures separately rather than counting faster incorrect answers
 as a coding speedup. A one-token repeated-prefix benchmark measures cache
 overhead, not end-to-end coding performance.
+
+For an end-to-end comparison, use the same tasks, model, and runtime settings
+for both conditions, alternate their order, and start each sequence with a
+fresh dedicated runner. Record context allocation separately from reported
+token usage, and report memory use, generation/review/repair latency, and final
+test pass rates. Include failed tasks; if no tasks pass, successful-coding
+throughput gains are undefined. See the
+[benchmark harness](https://github.com/Aider-AI/aider/tree/main/benchmark)
+for running coding evaluations inside Docker rather than executing generated
+code directly on the host.
 
 This context-sizing behavior applies to both CPU and GPU Ollama runners.
 Actual gains and memory costs depend on the model, hardware, prompt changes,
