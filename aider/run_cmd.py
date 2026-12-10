@@ -2,6 +2,7 @@ import os
 import platform
 import subprocess
 import sys
+from contextlib import suppress
 from io import BytesIO
 
 import pexpect
@@ -72,18 +73,57 @@ def run_cmd_subprocess(command, verbose=False, cwd=None, encoding=sys.stdout.enc
             cwd=cwd,
         )
 
-        output = []
-        while True:
-            chunk = process.stdout.read(1)
-            if not chunk:
-                break
-            print(chunk, end="", flush=True)  # Print the chunk in real-time
-            output.append(chunk)  # Store the chunk for later use
+        try:
+            output = []
+            while True:
+                chunk = process.stdout.read(1)
+                if not chunk:
+                    break
+                print(chunk, end="", flush=True)  # Print the chunk in real-time
+                output.append(chunk)  # Store the chunk for later use
 
-        process.wait()
-        return process.returncode, "".join(output)
+            process.wait()
+            return process.returncode, "".join(output)
+        except BaseException:
+            with suppress(OSError):
+                _terminate_subprocess(process)
+            raise
+        finally:
+            with suppress(OSError):
+                process.stdout.close()
     except Exception as e:
         return 1, str(e)
+
+
+def _terminate_subprocess(process):
+    if process.poll() is not None:
+        return
+
+    # The Popen process is a shell, so capture its children before stopping it.
+    children = []
+    with suppress(psutil.Error):
+        children = psutil.Process(process.pid).children(recursive=True)
+
+    # The shell may exit during the snapshot while its children keep running.
+    if process.poll() is None:
+        with suppress(OSError):
+            process.terminate()
+
+    for child in reversed(children):
+        with suppress(psutil.Error):
+            child.terminate()
+
+    with suppress(psutil.Error):
+        _, children = psutil.wait_procs(children, timeout=1)
+    for child in children:
+        with suppress(psutil.Error):
+            child.kill()
+
+    try:
+        process.wait(timeout=1)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
 
 
 def run_cmd_pexpect(command, verbose=False, cwd=None):
