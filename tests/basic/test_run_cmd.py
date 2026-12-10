@@ -2,6 +2,7 @@ import shlex
 import subprocess
 import sys
 from contextlib import suppress
+from unittest.mock import Mock
 
 import psutil
 import pytest
@@ -16,6 +17,21 @@ def test_run_cmd_echo():
 
     assert exit_code == 0
     assert output.strip() == "Hello, World!"
+
+
+def test_subprocess_cleans_up_children_if_shell_exits_during_cleanup(monkeypatch):
+    process = Mock(pid=1234)
+    process.poll.side_effect = [None, 0]
+    child = Mock()
+    shell = Mock()
+    shell.children.return_value = [child]
+    monkeypatch.setattr(psutil, "Process", Mock(return_value=shell))
+    monkeypatch.setattr(psutil, "wait_procs", Mock(return_value=([child], [])))
+
+    run_cmd_module._terminate_subprocess(process)
+
+    process.terminate.assert_not_called()
+    child.terminate.assert_called_once_with()
 
 
 @pytest.mark.parametrize("error", [KeyboardInterrupt, BrokenPipeError])

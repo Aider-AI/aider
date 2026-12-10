@@ -103,11 +103,12 @@ def _terminate_subprocess(process):
     children = []
     with suppress(psutil.Error):
         children = psutil.Process(process.pid).children(recursive=True)
-    if process.poll() is not None:
-        return
 
-    with suppress(OSError):
-        process.terminate()
+    # The shell may exit during the snapshot while its children keep running.
+    if process.poll() is None:
+        with suppress(OSError):
+            process.terminate()
+
     for child in reversed(children):
         with suppress(psutil.Error):
             child.terminate()
