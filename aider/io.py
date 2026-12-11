@@ -41,6 +41,21 @@ from .utils import is_image_file
 
 # Constants
 NOTIFICATION_MESSAGE = "Aider is waiting for your input"
+BIDI_CONTROL_CHARS = frozenset(
+    "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+)
+
+
+def sanitize_terminal_text(text):
+    """Escape non-newline/tab C0, DEL, C1, and Unicode BiDi control characters."""
+    if not text:
+        return text
+    return "".join(
+        f"\\x{ord(c):02x}"
+        if (ord(c) < 0x20 and c not in ("\n", "\t")) or 0x7F <= ord(c) <= 0x9F
+        else f"\\u{ord(c):04x}" if c in BIDI_CONTROL_CHARS else c
+        for c in text
+    )
 
 
 def ensure_hash_prefix(color):
@@ -845,16 +860,19 @@ class InputOutput:
         else:
             question += options + f" [{default}]: "
 
+        question = sanitize_terminal_text(question)
+
         if subject:
+            safe_subject = sanitize_terminal_text(subject)
             self.tool_output()
-            if "\n" in subject:
-                lines = subject.splitlines()
+            if "\n" in safe_subject:
+                lines = safe_subject.splitlines()
                 max_length = max(len(line) for line in lines)
                 padded_lines = [line.ljust(max_length) for line in lines]
                 padded_subject = "\n".join(padded_lines)
                 self.tool_output(padded_subject, bold=True)
             else:
-                self.tool_output(subject, bold=True)
+                self.tool_output(safe_subject, bold=True)
 
         style = self._get_style()
 
