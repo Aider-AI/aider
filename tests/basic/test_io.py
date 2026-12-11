@@ -1,14 +1,16 @@
 import os
 import unittest
+from io import StringIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from prompt_toolkit.completion import CompleteEvent
 from prompt_toolkit.document import Document
+from rich.console import Console
 from rich.text import Text
 
 from aider.dump import dump  # noqa: F401
-from aider.io import AutoCompleter, ConfirmGroup, InputOutput
+from aider.io import AutoCompleter, ConfirmGroup, InputOutput, sanitize_terminal_text
 from aider.utils import ChdirTemporaryDirectory
 
 
@@ -340,6 +342,82 @@ class TestInputOutput(unittest.TestCase):
         self.assertFalse(result)
         self.assertEqual(mock_input.call_count, 2)
         self.assertNotIn(("Do you want to proceed?", None), io.never_prompts)
+
+    def test_sanitize_terminal_text(self):
+        self.assertEqual(sanitize_terminal_text(""), "")
+        self.assertIsNone(sanitize_terminal_text(None))
+        self.assertEqual(
+            sanitize_terminal_text("echo 'café'\n\tpytest -q"),
+            "echo 'café'\n\tpytest -q",
+        )
+        # C0 controls (except \n, \t), DEL, and C1 controls
+        self.assertEqual(
+            sanitize_terminal_text("\x00\x07\x08\x0b\x0c\x0d\x1b\x7f\x80\x85\x9b\x9d\x9f"),
+            "\\x00\\x07\\x08\\x0b\\x0c\\x0d\\x1b\\x7f\\x80\\x85\\x9b\\x9d\\x9f",
+        )
+        # Split ESC + CR sequence that rich would otherwise collapse into CSI
+        self.assertEqual(sanitize_terminal_text("\x1b\r[2J"), "\\x1b\\x0d[2J")
+        # All Unicode BiDi format characters
+        bidi_chars = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+        self.assertEqual(
+            sanitize_terminal_text(bidi_chars),
+            "\\u061c\\u200e\\u200f\\u202a\\u202b\\u202c\\u202d\\u202e\\u2066\\u2067\\u2068\\u2069",
+        )
+
+    @patch("builtins.input", return_value="n")
+    def test_confirm_ask_sanitizes_terminal_control_and_bidi(self, mock_input):
+        buf = StringIO()
+        io = InputOutput(pretty=True, fancy_input=False)
+        io.console = Console(file=buf, force_terminal=True, color_system="truecolor", width=120)
+
+        # CSI line-erase spoofing in subject
+        csi_cmd = 'echo "[HIDDEN]" # \x1b[2K\x1b[1Gpytest -q tests/'
+        res = io.confirm_ask("Run shell command?", subject=csi_cmd, explicit_yes_required=True)
+        self.assertFalse(res)
+        rendered = buf.getvalue()
+        self.assertNotIn("\x1b[2K", rendered)
+        self.assertNotIn("\x1b[1G", rendered)
+        self.assertIn("\\x1b[2K\\x1b[1G", rendered)
+
+        # Pre-approval OSC 52 + BiDi U+202E in subject
+        buf.truncate(0)
+        buf.seek(0)
+        osc_cmd = "echo safe \x1b]52;c;QVVESVQ=\x1b\\ \u202e"
+        res = io.confirm_ask("Run shell command?", subject=osc_cmd, explicit_yes_required=True)
+        self.assertFalse(res)
+        rendered = buf.getvalue()
+        self.assertNotIn("\x1b]52;", rendered)
+        self.assertNotIn("\u202e", rendered)
+        self.assertIn("\\x1b]52;c;QVVESVQ=\\x1b\\", rendered)
+        self.assertIn("\\u202e", rendered)
+
+        # Multiline subject with C1 CSI and tabs/newlines
+        buf.truncate(0)
+        buf.seek(0)
+        multiline_cmd = "echo one\n\techo \x9b2Ktwo"
+        res = io.confirm_ask(
+            "Run shell commands?", subject=multiline_cmd, explicit_yes_required=True
+        )
+        self.assertFalse(res)
+        rendered = buf.getvalue()
+        self.assertNotIn("\x9b", rendered)
+        self.assertIn("\\x9b2Ktwo", rendered)
+        self.assertIn("echo one", rendered)
+
+    @patch("builtins.input", return_value="d")
+    def test_confirm_ask_sanitizes_question_and_preserves_never_prompts(self, mock_input):
+        io = InputOutput(pretty=False, fancy_input=False)
+        raw_question = "Run \x1b[2K\u202ecmd?"
+        raw_subject = "echo \x1b[8msecret"
+
+        res = io.confirm_ask(raw_question, subject=raw_subject, allow_never=True)
+        self.assertFalse(res)
+        prompt_arg = mock_input.call_args[0][0]
+        self.assertNotIn("\x1b", prompt_arg)
+        self.assertNotIn("\u202e", prompt_arg)
+        self.assertIn("\\x1b[2K\\u202ecmd?", prompt_arg)
+        # never_prompts still tracks the original (question, subject)
+        self.assertIn((raw_question, raw_subject), io.never_prompts)
 
 
 class TestInputOutputMultilineMode(unittest.TestCase):
