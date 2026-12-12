@@ -14,7 +14,13 @@ from prompt_toolkit.output import DummyOutput
 from aider.coders import Coder
 from aider.dump import dump  # noqa: F401
 from aider.io import InputOutput
-from aider.main import check_gitignore, load_dotenv_files, main, setup_git
+from aider.main import (
+    check_gitignore,
+    load_dotenv_files,
+    main,
+    parse_lint_cmds,
+    setup_git,
+)
 from aider.utils import GitTemporaryDirectory, IgnorantTemporaryDirectory, make_repo
 
 
@@ -460,6 +466,11 @@ class TestMain(TestCase):
             MockCoder.assert_called_once()
             _, kwargs = MockCoder.call_args
             self.assertEqual(kwargs["show_diffs"], True)
+
+    def test_lint_language_names_with_underscores_and_digits(self):
+        io = InputOutput(fancy_input=False)
+        lint_cmds = parse_lint_cmds(["ocaml_interface: lint-mli", "re2c: lint-re2c"], io)
+        self.assertEqual(lint_cmds, {"ocaml_interface": "lint-mli", "re2c": "lint-re2c"})
 
     def test_lint_option(self):
         with GitTemporaryDirectory() as git_dir:

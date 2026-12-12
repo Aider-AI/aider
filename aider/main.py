@@ -279,7 +279,7 @@ def parse_lint_cmds(lint_cmds, io):
     err = False
     res = dict()
     for lint_cmd in lint_cmds:
-        if re.match(r"^[a-z]+:.*", lint_cmd):
+        if re.match(r"^[a-z][a-z0-9_]*:", lint_cmd):
             pieces = lint_cmd.split(":")
             lang = pieces[0]
             cmd = lint_cmd[len(lang) + 1 :]
