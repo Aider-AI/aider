@@ -14,7 +14,13 @@ from prompt_toolkit.output import DummyOutput
 from aider.coders import Coder
 from aider.dump import dump  # noqa: F401
 from aider.io import InputOutput
-from aider.main import check_gitignore, load_dotenv_files, main, parse_lint_cmds, setup_git
+from aider.main import (
+    check_gitignore,
+    load_dotenv_files,
+    main,
+    parse_lint_cmds,
+    setup_git,
+)
 from aider.utils import GitTemporaryDirectory, IgnorantTemporaryDirectory, make_repo
 
 
