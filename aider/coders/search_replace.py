@@ -573,7 +573,7 @@ def flexible_search_and_replace(texts, strategies):
     for strategy, preprocs in strategies:
         for preproc in preprocs:
             res = try_strategy(texts, strategy, preproc)
-            if res:
+            if res is not None:
                 return res
 
 
@@ -596,10 +596,15 @@ def try_strategy(texts, strategy, preproc):
 
     res = strategy(texts)
 
-    if res and preproc_reverse:
+    if res == "":
+        # Removing every matched line is a valid edit. Return it as-is so the
+        # preprocessors below don't reintroduce content (see issue #6115).
+        return ""
+
+    if res is not None and preproc_reverse:
         res = reverse_lines(res)
 
-    if res and preproc_relative_indent:
+    if res is not None and preproc_relative_indent:
         try:
             res = ri.make_absolute(res)
         except ValueError:
@@ -610,8 +615,13 @@ def try_strategy(texts, strategy, preproc):
 
 def strip_blank_lines(texts):
     # strip leading and trailing blank lines
-    texts = [text.strip("\n") + "\n" for text in texts]
-    return texts
+    stripped = []
+    for text in texts:
+        text = text.strip("\n")
+        # Keep an intentionally empty replacement empty: adding a newline here
+        # would leave one behind when the whole file content is removed.
+        stripped.append(text + "\n" if text else "")
+    return stripped
 
 
 def read_text(fname):
