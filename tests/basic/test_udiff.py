@@ -1,6 +1,6 @@
 import unittest
 
-from aider.coders.udiff_coder import find_diffs
+from aider.coders.udiff_coder import apply_hunk, find_diffs
 from aider.dump import dump  # noqa: F401
 
 
@@ -113,6 +113,17 @@ These changes will add the `--check-update` option to the command-line interface
         dump(edits)
         self.assertEqual(len(edits), 2)
         self.assertEqual(len(edits[0][1]), 3)
+
+    def test_apply_hunk_removes_all_content(self):
+        # Removing every line must leave the file empty, not a bare newline.
+        hunk = ["@@ ... @@\n", "-value = 1\n"]
+
+        self.assertEqual(apply_hunk("value = 1\n", hunk), "")
+
+    def test_apply_hunk_removes_line_keeps_rest(self):
+        hunk = ["@@ ... @@\n", "-value = 1\n"]
+
+        self.assertEqual(apply_hunk("value = 1\nb = 2\n", hunk), "b = 2\n")
 
 
 if __name__ == "__main__":
