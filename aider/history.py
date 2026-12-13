@@ -27,7 +27,7 @@ class ChatSummary:
     def summarize(self, messages, depth=0):
         messages = self.summarize_real(messages)
         if messages and messages[-1]["role"] != "assistant":
-            messages.append(dict(role="assistant", content="Ok."))
+            return messages + [dict(role="assistant", content="Ok.")]
         return messages
 
     def summarize_real(self, messages, depth=0):

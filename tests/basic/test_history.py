@@ -23,6 +23,14 @@ class TestChatSummary(TestCase):
         self.assertIsInstance(self.chat_summary, ChatSummary)
         self.assertEqual(self.chat_summary.max_tokens, 100)
 
+    def test_summarize_preserves_input(self):
+        messages = [{"role": "user", "content": "Hello"}]
+        summary = self.chat_summary.summarize(messages)
+
+        self.assertEqual(messages, [{"role": "user", "content": "Hello"}])
+        self.assertEqual(summary, messages + [{"role": "assistant", "content": "Ok."}])
+        self.mock_model.simple_send_with_retries.assert_not_called()
+
     def test_too_big(self):
         messages = [
             {"role": "user", "content": "This is a short message"},
