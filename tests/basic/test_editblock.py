@@ -395,6 +395,27 @@ new
         content = Path(file1).read_text(encoding="utf-8")
         self.assertEqual(content, "one\nnew\nthree\n")
 
+    def test_full_edit_can_clear_a_file(self):
+        for content in ("one\n", "  one\n"):
+            with self.subTest(content=content), ChdirTemporaryDirectory():
+                target = Path("target.txt")
+                other = Path("other.txt")
+                target.write_text(content, encoding="utf-8")
+                other.write_text("one\ntwo\n", encoding="utf-8")
+                coder = Coder.create(
+                    self.GPT35,
+                    "diff",
+                    io=InputOutput(),
+                    fnames=[str(target), str(other)],
+                    use_git=False,
+                )
+                coder.partial_response_content = (
+                    "target.txt\n```text\n<<<<<<< SEARCH\none\n=======\n>>>>>>> REPLACE\n```\n"
+                )
+                coder.apply_edits(coder.get_edits())
+                self.assertEqual(target.read_bytes(), b"")
+                self.assertEqual(other.read_text(encoding="utf-8"), "one\ntwo\n")
+
     def test_full_edit_dry_run(self):
         # Create a few temporary files
         _, file1 = tempfile.mkstemp()
