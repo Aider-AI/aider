@@ -205,6 +205,21 @@ class TestInputOutput(unittest.TestCase):
         self.assertTrue(result)
         mock_input.assert_not_called()
 
+    @patch("builtins.input", side_effect=EOFError)
+    def test_confirm_ask_eof_is_not_consent(self, mock_input):
+        io = InputOutput(pretty=False, fancy_input=False)
+
+        # EOF must not be treated as pressing Enter on a [Yes] default,
+        # including for prompts that require an explicit yes (for example
+        # running an LLM-suggested shell command).
+        self.assertFalse(io.confirm_ask("Run shell command?", explicit_yes_required=True))
+        self.assertFalse(io.confirm_ask("Are you sure?"))
+
+        # EOF also must not set a group preference for later prompts.
+        group = ConfirmGroup()
+        self.assertFalse(io.confirm_ask("Are you sure?", group=group))
+        self.assertIsNone(group.preference)
+
     @patch("builtins.input")
     def test_confirm_ask_with_group(self, mock_input):
         io = InputOutput(pretty=False, fancy_input=False)

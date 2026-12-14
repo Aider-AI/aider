@@ -882,8 +882,10 @@ class InputOutput:
                     else:
                         res = input(question)
                 except EOFError:
-                    # Treat EOF (Ctrl+D) as if the user pressed Enter
-                    res = default
+                    # EOF (Ctrl+D or a closed stdin) is not consent. Unlike
+                    # pressing Enter, nobody chose the default, so fail
+                    # closed instead of auto-approving the action.
+                    res = "n"
                     break
 
                 if not res:
