@@ -59,7 +59,7 @@ human intervention.
         <td style="padding: 8px;"><span>{{ row.model }}</span></td>
         <td class="bar-cell">
           <div class="bar-viz" style="width: {{ row.pass_rate_2 }}%; background-color: rgba(40, 167, 69, 0.3); border-right: 1px solid rgba(40, 167, 69, 0.5);"></div>
-          <span>{{ row.pass_rate_2 }}%</span>
+          <span class="pass-rate" data-p="{{ row.pass_rate_2 }}" data-n="{{ row.test_cases }}">{{ row.pass_rate_2 }}%</span>
         </td>
         <td class="bar-cell cost-bar-cell">
           {% if row.total_cost > 0 %}
@@ -260,6 +260,30 @@ human intervention.
 
 <script>
 {% include leaderboard_table.js %}
+</script>
+
+<script>
+// Rank range: best and worst rank allowed by a 95% interval (normal approximation, p +- 1.96*sqrt(p(1-p)/n)).
+// A model is surely ahead of another only if their intervals do not overlap.
+(function () {
+  var cells = Array.prototype.slice.call(document.querySelectorAll('.pass-rate'));
+  var iv = cells.map(function (el) {
+    var p = parseFloat(el.dataset.p), n = parseFloat(el.dataset.n);
+    var h = n > 0 ? 1.96 * Math.sqrt(p * (100 - p) / n) : 0;
+    return { lo: p - h, hi: p + h, h: h };
+  });
+  cells.forEach(function (el, i) {
+    var ahead = 0, behind = 0;
+    iv.forEach(function (o, j) {
+      if (j === i) return;
+      if (o.lo > iv[i].hi) ahead++;
+      if (o.hi < iv[i].lo) behind++;
+    });
+    var best = 1 + ahead, worst = iv.length - behind;
+    el.title = '95% interval ' + iv[i].lo.toFixed(1) + '-' + iv[i].hi.toFixed(1) + '%; rank ' + best + '-' + worst;
+    el.textContent += ' (\u00b1' + iv[i].h.toFixed(1) + ', rank ' + best + '-' + worst + ')';
+  });
+})();
 </script>
 
 <p class="post-date" style="margin-top: 20px;">
