@@ -51,6 +51,24 @@ class TestCoder(unittest.TestCase):
 
             self.assertFalse(coder.need_commit_before_edits)
 
+    def test_allowed_to_edit_outside_repo(self):
+        with GitTemporaryDirectory():
+            repo = git.Repo()
+            fname = Path("added.txt")
+            fname.touch()
+            repo.git.add(str(fname))
+            repo.git.commit("-m", "init")
+
+            io = MagicMock()
+            io.confirm_ask = MagicMock(return_value=True)
+            coder = Coder.create(self.GPT35, None, io, fnames=["added.txt"])
+
+            # Even with confirmations auto-approved, the LLM must not
+            # edit files outside the repo root.
+            self.assertFalse(coder.allowed_to_edit("../outside.txt"))
+            self.assertFalse(coder.allowed_to_edit("/etc/passwd"))
+            self.assertTrue(coder.allowed_to_edit("new.txt"))
+
     def test_allowed_to_edit_no(self):
         with GitTemporaryDirectory():
             repo = git.Repo()

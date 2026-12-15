@@ -527,7 +527,11 @@ class GitRepo:
             if self.repo.ignored(path):
                 return True
         except ANY_GIT_ERROR:
-            return False
+            # Fail closed: git could not tell us whether the path is
+            # ignored (for example it lies outside the repo), so treat
+            # it as ignored rather than letting edits through unchecked.
+            return True
+        return False
 
     def ignored_file(self, fname):
         self.refresh_aider_ignore()
@@ -571,7 +575,11 @@ class GitRepo:
             return
 
         tracked_files = set(self.get_tracked_files())
-        normalized = self.normalize_path(path)
+        try:
+            normalized = self.normalize_path(path)
+        except ValueError:
+            # Path outside the repo root is not tracked.
+            return False
         return normalized in tracked_files
 
     def abs_root_path(self, path):
