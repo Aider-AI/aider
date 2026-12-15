@@ -217,6 +217,24 @@ class PatchCoder(Coder):
     edit_format = "patch"
     gpt_prompts = PatchPrompts()
 
+    def prepare_to_edit(self, edits):
+        # The base class only authorizes edit[0], the source path. A patch
+        # UPDATE can also write to action.move_path, so route that target
+        # through the same approval gate before applying any part of the edit.
+        allowed_move_paths = {}
+        res = []
+        for edit in edits:
+            action = edit[1] if len(edit) > 1 else None
+            move_path = getattr(action, "move_path", None)
+            if move_path:
+                if move_path not in allowed_move_paths:
+                    allowed_move_paths[move_path] = self.allowed_to_edit(move_path)
+                if not allowed_move_paths[move_path]:
+                    continue
+            res.append(edit)
+
+        return super().prepare_to_edit(res)
+
     def get_edits(self) -> List[EditResult]:
         """
         Parses the LLM response content (containing the patch) into a list of
@@ -592,6 +610,22 @@ class PatchCoder(Coder):
                     if not path_obj.exists():
                         raise DiffError(f"UPDATE Error: File does not exist: {action.path}")
 
+                    target_full_path = (
+                        self.abs_root_path(action.move_path) if action.move_path else full_path
+                    )
+                    if (
+                        action.move_path
+                        and not self.dry_run
+                        and target_full_path not in self.abs_fnames
+                    ):
+                        # Defense in depth: prepare_to_edit() authorizes the
+                        # move target and adds it to abs_fnames. Never write
+                        # to a move target that bypassed that gate.
+                        raise DiffError(
+                            f"UPDATE Error: Move target was not approved for editing: "
+                            f"{action.move_path}"
+                        )
+
                     current_content = self.io.read_text(full_path)
                     if current_content is None:
                         # Should have been caught during parsing if file was needed
@@ -600,9 +634,6 @@ class PatchCoder(Coder):
                     # Apply the update logic using the parsed chunks
                     new_content = self._apply_update(current_content, action, action.path)
 
-                    target_full_path = (
-                        self.abs_root_path(action.move_path) if action.move_path else full_path
-                    )
                     target_path_obj = pathlib.Path(target_full_path)
 
                     if action.move_path:
