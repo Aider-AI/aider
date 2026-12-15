@@ -584,6 +584,23 @@ class TestRepo(unittest.TestCase):
             fnames = git_repo.get_tracked_files()
             self.assertIn(str(fname), fnames)
 
+    def test_git_ignored_file_fails_closed_outside_repo(self):
+        with GitTemporaryDirectory():
+            repo = git.Repo()
+            fname = Path("foo.txt")
+            fname.touch()
+            repo.git.add(str(fname))
+            repo.git.commit("-m", "init")
+            Path(".gitignore").write_text("ignored.txt\n")
+
+            git_repo = GitRepo(InputOutput(), None, None)
+            self.assertTrue(git_repo.git_ignored_file("ignored.txt"))
+            self.assertFalse(git_repo.git_ignored_file("foo.txt"))
+            # git errors on paths outside the repo; that must not be
+            # reported as "not ignored" (fail open).
+            self.assertTrue(git_repo.git_ignored_file("../outside.txt"))
+            self.assertTrue(git_repo.git_ignored_file("/etc/passwd"))
+
     def test_subtree_only(self):
         with GitTemporaryDirectory():
             # Create a new repo

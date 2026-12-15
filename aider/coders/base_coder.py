@@ -2190,18 +2190,32 @@ class Coder:
 
     def allowed_to_edit(self, path):
         full_path = self.abs_root_path(path)
-        if self.repo:
-            need_to_add = not self.repo.path_in_repo(path)
-        else:
-            need_to_add = False
 
         if full_path in self.abs_fnames:
             self.check_for_dirty_commit(path)
             return True
 
-        if self.repo and self.repo.git_ignored_file(path):
-            self.io.tool_warning(f"Skipping edits to {path} that matches gitignore spec.")
-            return
+        if self.repo:
+            # The LLM must not edit files outside the repo root; files the
+            # user explicitly added to the chat are handled above.
+            try:
+                Path(full_path).relative_to(Path(self.root).resolve())
+            except ValueError:
+                self.io.tool_warning(f"Skipping edits to {path} that is outside the repo.")
+                return
+
+            if self.repo.git_ignored_file(path):
+                self.io.tool_warning(f"Skipping edits to {path} that matches gitignore spec.")
+                return
+
+            if self.repo.ignored_file(path):
+                self.io.tool_warning(f"Skipping edits to {path} that matches aiderignore spec.")
+                return
+
+        if self.repo:
+            need_to_add = not self.repo.path_in_repo(path)
+        else:
+            need_to_add = False
 
         if not Path(full_path).exists():
             if not self.io.confirm_ask("Create new file?", subject=path):
