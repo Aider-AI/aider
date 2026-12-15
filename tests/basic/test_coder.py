@@ -8,6 +8,7 @@ import git
 
 from aider.coders import Coder
 from aider.coders.base_coder import FinishReasonLength, UnknownEditFormat
+from aider.coders.patch_coder import ActionType, PatchAction
 from aider.dump import dump  # noqa: F401
 from aider.io import InputOutput
 from aider.models import Model
@@ -78,6 +79,46 @@ class TestCoder(unittest.TestCase):
             self.assertNotIn("new.txt", str(coder.abs_fnames))
 
             self.assertFalse(coder.need_commit_before_edits)
+
+    def test_patch_move_target_requires_approval(self):
+        with GitTemporaryDirectory():
+            repo = git.Repo()
+
+            Path("added.txt").write_text("source\n")
+            Path("target.txt").write_text("target\n")
+            repo.git.add("added.txt", "target.txt")
+            repo.git.commit("-m", "init")
+
+            io = MagicMock()
+            io.confirm_ask = MagicMock(return_value=False)
+            coder = Coder.create(self.GPT35, "patch", io, fnames=["added.txt"])
+            action = PatchAction(
+                type=ActionType.UPDATE,
+                path="added.txt",
+                move_path="target.txt",
+            )
+            edits = [("added.txt", action)]
+
+            # The source is in the chat, but the move target is not. Denying
+            # the target must skip the whole edit without touching either file.
+            self.assertEqual([], coder.prepare_to_edit(edits))
+            io.confirm_ask.assert_called_once_with(
+                "Allow edits to file that has not been added to the chat?",
+                subject="target.txt",
+            )
+            self.assertNotIn("target.txt", str(coder.abs_fnames))
+
+            # Bypassing prepare_to_edit must not bypass the gate either.
+            with self.assertRaises(ValueError):
+                coder.apply_edits(edits)
+            self.assertEqual("source\n", Path("added.txt").read_text())
+            self.assertEqual("target\n", Path("target.txt").read_text())
+
+            # Once approved, the target is added to the chat and the edit is
+            # allowed through prepare_to_edit.
+            io.confirm_ask = MagicMock(return_value=True)
+            self.assertEqual(edits, coder.prepare_to_edit(edits))
+            self.assertIn("target.txt", str(coder.abs_fnames))
 
     def test_allowed_to_edit_dirty(self):
         with GitTemporaryDirectory():
