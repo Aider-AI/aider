@@ -616,9 +616,15 @@ class Coder:
                 all_content += content + "\n"
 
         lines = all_content.splitlines()
+        stripped_lines = [line.lstrip().lower() for line in lines]
         good = False
         for fence_open, fence_close in self.fences:
-            if any(line.startswith(fence_open) or line.startswith(fence_close) for line in lines):
+            fence_open_lower = fence_open.lower()
+            fence_close_lower = fence_close.lower()
+            if any(
+                line.startswith(fence_open_lower) or line.startswith(fence_close_lower)
+                for line in stripped_lines
+            ):
                 continue
             good = True
             break
@@ -626,9 +632,19 @@ class Coder:
         if good:
             self.fence = (fence_open, fence_close)
         else:
-            self.fence = self.fences[0]
+            all_content_lower = all_content.lower()
+            idx = 1
+            while True:
+                candidate = wrap_fence(f"source_{idx}")
+                if (
+                    candidate[0].lower() not in all_content_lower
+                    and candidate[1].lower() not in all_content_lower
+                ):
+                    self.fence = candidate
+                    break
+                idx += 1
             self.io.tool_warning(
-                "Unable to find a fencing strategy! Falling back to:"
+                "Unable to find a default fencing strategy! Using dynamic fence:"
                 f" {self.fence[0]}...{self.fence[1]}"
             )
 
@@ -652,6 +668,8 @@ class Coder:
                 # lines = [f"{i+1:03}:{line}" for i, line in enumerate(lines)]
                 # prompt += "".join(lines)
 
+                if content and not content.endswith("\n"):
+                    prompt += "\n"
                 prompt += f"{self.fence[1]}\n"
 
         return prompt
@@ -666,6 +684,8 @@ class Coder:
                 prompt += relative_fname
                 prompt += f"\n{self.fence[0]}\n"
                 prompt += content
+                if content and not content.endswith("\n"):
+                    prompt += "\n"
                 prompt += f"{self.fence[1]}\n"
         return prompt
 

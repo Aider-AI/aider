@@ -529,6 +529,61 @@ Once I have these, I can show you precisely how to do the thing.
 
         self.assertNotEqual(coder.fence[0], "```")
 
+    def test_choose_fence_indented_backticks(self):
+        # CommonMark permits up to 3 leading spaces on a closing code fence.
+        _, file1 = tempfile.mkstemp()
+        with open(file1, "w") as f:
+            f.write("indented fence:\n   ```\nbreakout attempt\n")
+
+        coder = Coder.create(self.GPT35, None, io=InputOutput(), fnames=[file1])
+        coder.choose_fence()
+
+        self.assertNotEqual(coder.fence[0], "```")
+
+    def test_choose_fence_all_default_fences_collide(self):
+        from aider.coders.base_coder import all_fences
+
+        _, file1 = tempfile.mkstemp()
+        colliding_lines = []
+        for fence_open, fence_close in all_fences:
+            colliding_lines.append(f"  {fence_open}")
+            colliding_lines.append(f"  {fence_close}")
+        colliding_lines.append("</source_1>")
+        file_content = "\n".join(colliding_lines) + "\n"
+        with open(file1, "w") as f:
+            f.write(file_content)
+
+        coder = Coder.create(self.GPT35, None, io=InputOutput(), fnames=[file1])
+        coder.choose_fence()
+
+        self.assertNotIn(coder.fence, all_fences)
+        self.assertNotIn(coder.fence[0].lower(), file_content.lower())
+        self.assertNotIn(coder.fence[1].lower(), file_content.lower())
+
+    def test_get_files_content_trailing_newline_before_closing_fence(self):
+        _, editable = tempfile.mkstemp()
+        _, readonly = tempfile.mkstemp()
+        with open(editable, "w") as f:
+            f.write("no trailing newline")
+        with open(readonly, "w") as f:
+            f.write("readonly without newline")
+
+        coder = Coder.create(
+            self.GPT35,
+            None,
+            io=InputOutput(),
+            fnames=[editable],
+            read_only_fnames=[readonly],
+        )
+        coder.choose_fence()
+
+        editable_lines = coder.get_files_content().splitlines()
+        readonly_lines = coder.get_read_only_files_content().splitlines()
+        self.assertEqual(editable_lines[-2], "no trailing newline")
+        self.assertEqual(editable_lines[-1], coder.fence[1])
+        self.assertEqual(readonly_lines[-2], "readonly without newline")
+        self.assertEqual(readonly_lines[-1], coder.fence[1])
+
     def test_run_with_file_utf_unicode_error(self):
         "make sure that we honor InputOutput(encoding) and don't just assume utf-8"
         # Create a few temporary files
