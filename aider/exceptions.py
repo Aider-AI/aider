@@ -58,11 +58,11 @@ EXCEPTIONS = [
 
 
 class LiteLLMExceptions:
-    exceptions = dict()
     exception_info = {exi.name: exi for exi in EXCEPTIONS}
 
-    def __init__(self):
-        self._load()
+    def __init__(self, strict=False):
+        self.exceptions = dict()
+        self._load(strict=strict)
 
     def _load(self, strict=False):
         import litellm
@@ -71,12 +71,30 @@ class LiteLLMExceptions:
             # Filter by BaseException because instances of non-exception classes cannot be caught.
             # `litellm.ErrorEventError` is an example of a regular class which just happens to end
             # with `Error`.
-            if var.endswith("Error") and issubclass(getattr(litellm, var), BaseException):
+            attr = getattr(litellm, var)
+            if (
+                var.endswith("Error")
+                and isinstance(attr, type)
+                and issubclass(attr, BaseException)
+            ):
                 if var not in self.exception_info:
-                    raise ValueError(f"{var} is in litellm but not in aider's exceptions list")
+                    if strict:
+                        raise ValueError(
+                            f"{var} is in litellm but not in aider's exceptions list"
+                        )
+                    # A newer litellm may add exception types before aider's
+                    # list catches up. Register them as non-retryable instead
+                    # of crashing every send with an uncaught ValueError.
+                    self.exceptions[attr] = ExInfo(var, False, None)
 
         for var in self.exception_info:
-            ex = getattr(litellm, var)
+            ex = getattr(litellm, var, None)
+            if ex is None:
+                if strict:
+                    raise ValueError(f"{var} is in aider's exceptions list but not in litellm")
+                # Removed or renamed in the installed litellm; skip it
+                # rather than crashing on AttributeError.
+                continue
             self.exceptions[ex] = self.exception_info[var]
 
     def exceptions_tuple(self):
@@ -86,7 +104,7 @@ class LiteLLMExceptions:
         """Return the ExInfo for a given exception instance"""
         import litellm
 
-        if ex.__class__ is litellm.APIConnectionError:
+        if ex.__class__ is getattr(litellm, "APIConnectionError", None):
             if "boto3" in str(ex):
                 return ExInfo("APIConnectionError", False, "You need to: pip install boto3")
             if "OpenrouterException" in str(ex) and "'choices'" in str(ex):
@@ -100,7 +118,7 @@ class LiteLLMExceptions:
                 )
 
         # Check for specific non-retryable APIError cases like insufficient credits
-        if ex.__class__ is litellm.APIError:
+        if ex.__class__ is getattr(litellm, "APIError", None):
             err_str = str(ex).lower()
             if "insufficient credits" in err_str and '"code":402' in err_str:
                 return ExInfo(
