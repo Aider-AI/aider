@@ -102,3 +102,42 @@ def test_openrouter_error():
     assert "OpenRouter" in ex_info.description
     assert "overloaded" in ex_info.description
     assert "rate" in ex_info.description
+
+
+def _fake_litellm(monkeypatch):
+    import sys
+    import types
+
+    fake = types.ModuleType("litellm")
+    for name in (
+        "APIConnectionError",
+        "APIError",
+        "AuthenticationError",
+        "BrandNewProviderError",
+    ):
+        setattr(fake, name, type(name, (Exception,), {}))
+    # A non-class attribute ending in "Error" must not break loading.
+    fake.SomeError = "not-a-class"
+    monkeypatch.setitem(sys.modules, "litellm", fake)
+    return fake
+
+
+def test_unknown_litellm_exception_does_not_crash(monkeypatch):
+    """A litellm upgrade adding a new exception type must not crash aider."""
+    fake = _fake_litellm(monkeypatch)
+
+    ex = LiteLLMExceptions()
+
+    assert fake.BrandNewProviderError in ex.exceptions_tuple()
+    ex_info = ex.get_ex_info(fake.BrandNewProviderError("boom"))
+    assert ex_info.name == "BrandNewProviderError"
+    assert ex_info.retry is False
+
+
+def test_unknown_litellm_exception_raises_in_strict_mode(monkeypatch):
+    import pytest
+
+    _fake_litellm(monkeypatch)
+
+    with pytest.raises(ValueError, match="BrandNewProviderError"):
+        LiteLLMExceptions(strict=True)
