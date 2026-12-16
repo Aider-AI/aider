@@ -521,6 +521,35 @@ class TestCommands(TestCase):
 
             self.assertIn(str(fname.resolve()), coder.abs_fnames)
 
+    def test_cmd_tokens_shows_share_of_used_tokens(self):
+        io = InputOutput(pretty=False, fancy_input=False, yes=True)
+        Path("notes.txt").write_text("notes")
+        coder = Coder.create(self.GPT35, None, io, fnames=["notes.txt"], map_tokens=0)
+        coder.done_messages = [{"role": "user", "content": "hello"}]
+        commands = Commands(io, coder)
+
+        with mock.patch.object(io, "tool_output") as output:
+            with mock.patch.object(coder.main_model, "token_count", side_effect=[50, 24, 6]):
+                commands.cmd_tokens("")
+
+        lines = [call.args[0] for call in output.call_args_list if call.args]
+        for label, share in (
+            ("system messages", "62.5%"),
+            ("chat history", "30.0%"),
+            ("notes.txt", "7.5%"),
+        ):
+            self.assertIn(share, next(line for line in lines if label in line).split())
+        self.assertTrue(any("80 tokens total" in line for line in lines))
+
+    def test_cmd_tokens_with_zero_total(self):
+        io = InputOutput(pretty=False, fancy_input=False, yes=True)
+        coder = Coder.create(self.GPT35, None, io, map_tokens=0)
+        with mock.patch.object(io, "tool_output") as output:
+            with mock.patch.object(coder.main_model, "token_count", return_value=0):
+                Commands(io, coder).cmd_tokens("")
+
+        self.assertTrue(any(call.args and "0.0%" in call.args[0] for call in output.call_args_list))
+
     def test_cmd_tokens_output(self):
         with GitTemporaryDirectory() as repo_dir:
             # Create a small repository with a few files

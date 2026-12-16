@@ -506,7 +506,7 @@ class Commands:
         res.extend(file_res)
 
         self.io.tool_output(
-            f"Approximate context window usage for {self.coder.main_model.name}, in tokens:"
+            f"Estimated token usage for {self.coder.main_model.name} (count and share of total)"
         )
         self.io.tool_output()
 
@@ -519,16 +519,16 @@ class Commands:
         col_width = max(len(row[1]) for row in res)
 
         cost_pad = " " * cost_width
-        total = 0
+        total = sum(tk for tk, _, _ in res)
         total_cost = 0.0
         for tk, msg, tip in res:
-            total += tk
+            share = tk / total if total else 0
             cost = tk * (self.coder.main_model.info.get("input_cost_per_token") or 0)
             total_cost += cost
             msg = msg.ljust(col_width)
-            self.io.tool_output(f"${cost:7.4f} {fmt(tk)} {msg} {tip}")  # noqa: E231
+            self.io.tool_output(f"${cost:7.4f} {fmt(tk)} {share:6.1%} {msg} {tip}")  # noqa: E231
 
-        self.io.tool_output("=" * (width + cost_width + 1))
+        self.io.tool_output("=" * (width + cost_width + 7))
         self.io.tool_output(f"${total_cost:7.4f} {fmt(total)} tokens total")  # noqa: E231
 
         limit = self.coder.main_model.info.get("max_input_tokens") or 0
