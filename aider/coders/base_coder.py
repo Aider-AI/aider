@@ -1140,9 +1140,6 @@ class Coder:
         if user_lang:
             platform_text += f"- Language: {user_lang}\n"
 
-        dt = datetime.now().astimezone().strftime("%Y-%m-%d")
-        platform_text += f"- Current date: {dt}\n"
-
         if self.repo:
             platform_text += "- The user is operating inside a git repository\n"
 
@@ -1292,6 +1289,13 @@ class Coder:
             reminder_message = []
 
         chunks.cur = list(self.cur_messages)
+        # Keep the changing date past the cache breakpoints and out of saved history.
+        if chunks.cur and chunks.cur[-1]["role"] == "user":
+            last = chunks.cur[-1]
+            if isinstance(last["content"], str):
+                date = datetime.now().astimezone().strftime("%Y-%m-%d")
+                chunks.cur[-1] = dict(last, content=f"Current date: {date}\n\n{last['content']}")
+
         chunks.reminder = []
 
         # TODO review impact of token count on image messages

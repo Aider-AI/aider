@@ -1057,6 +1057,23 @@ This command will print 'Hello, World!' to the console."""
         self.assertIsInstance(exc.valid_formats, list)
         self.assertTrue(len(exc.valid_formats) > 0)
 
+    def test_current_date_stays_out_of_cached_prompt(self):
+        with GitTemporaryDirectory(), patch("aider.coders.base_coder.datetime") as clock:
+            coder = Coder.create(self.GPT35, "diff", io=InputOutput(yes=True))
+            coder.add_cache_headers = True
+            coder.cur_messages = [{"role": "user", "content": "Write a dated note."}]
+
+            prompts = []
+            for date in ("2026-01-31", "2026-02-01"):
+                clock.now.return_value.astimezone.return_value.strftime.return_value = date
+                chunks = coder.format_messages()
+                prompts.append(chunks.cacheable_messages())
+                self.assertIn(f"Current date: {date}", chunks.cur[-1]["content"])
+                self.assertIn("Write a dated note.", chunks.cur[-1]["content"])
+
+            self.assertEqual(prompts[0], prompts[1])
+            self.assertEqual(coder.cur_messages[0]["content"], "Write a dated note.")
+
     def test_system_prompt_prefix(self):
         # Test that system_prompt_prefix is properly set and used
         io = InputOutput(yes=True)
