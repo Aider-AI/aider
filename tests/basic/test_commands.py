@@ -1338,6 +1338,48 @@ class TestCommands(TestCase):
             commands.cmd_think_tokens("")
             mock_tool_output.assert_any_call(mock.ANY)  # Just verify it calls tool_output
 
+    def test_cmd_think_tokens_invalid_value(self):
+        io = InputOutput(pretty=False, fancy_input=False, yes=True)
+        coder = Coder.create(self.GPT35, None, io)
+        commands = Commands(io, coder)
+
+        commands.cmd_think_tokens("8k")
+
+        with (
+            mock.patch.object(io, "tool_error") as mock_tool_error,
+            mock.patch.object(io, "tool_output") as mock_tool_output,
+        ):
+            commands.cmd_think_tokens("abc")
+
+            mock_tool_error.assert_called_once_with(
+                "Invalid value. Use a number like 8096, 8k, 10.5k, 0.5M, or 0 to disable."
+            )
+            mock_tool_output.assert_not_called()
+
+        # Existing budget is left untouched
+        self.assertEqual(coder.main_model.get_raw_thinking_tokens(), 8192)
+
+    def test_cmd_think_tokens_disable_values(self):
+        io = InputOutput(pretty=False, fancy_input=False, yes=True)
+        coder = Coder.create(self.GPT35, None, io)
+        commands = Commands(io, coder)
+
+        for input_value in ["0", "0k", "0.0", "-5k"]:
+            commands.cmd_think_tokens("8k")
+
+            with (
+                mock.patch.object(io, "tool_error") as mock_tool_error,
+                mock.patch.object(io, "tool_output") as mock_tool_output,
+            ):
+                commands.cmd_think_tokens(input_value)
+
+                self.assertIsNone(coder.main_model.get_raw_thinking_tokens())
+                mock_tool_error.assert_not_called()
+                mock_tool_output.assert_any_call("Thinking tokens disabled.")
+                for call in mock_tool_output.call_args_list:
+                    if call.args:
+                        self.assertNotIn("Set thinking token budget", call.args[0])
+
     def test_cmd_add_aiderignored_file(self):
         with GitTemporaryDirectory():
             repo = git.Repo()

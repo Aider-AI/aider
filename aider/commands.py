@@ -1594,14 +1594,21 @@ class Commands:
             return
 
         value = args.strip()
+        try:
+            budget = model.parse_token_value(value)
+        except (ValueError, OverflowError):
+            self.io.tool_error(
+                "Invalid value. Use a number like 8096, 8k, 10.5k, 0.5M, or 0 to disable."
+            )
+            return
+
         model.set_thinking_tokens(value)
 
-        # Handle the special case of 0 to disable thinking tokens
-        if value == "0":
+        # Zero or negative values disable thinking tokens
+        if budget <= 0:
             self.io.tool_output("Thinking tokens disabled.")
         else:
             formatted_budget = model.get_thinking_tokens()
-            budget = model.get_raw_thinking_tokens()
             self.io.tool_output(
                 f"Set thinking token budget to {budget:,} tokens ({formatted_budget})."
             )
