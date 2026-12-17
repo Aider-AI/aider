@@ -199,6 +199,9 @@ cog.outl("```")
 ## Enable/disable streaming responses (default: True)
 #AIDER_STREAM=true
 
+## Show per-request duration and first content chunk latency (not token timing)
+#AIDER_SHOW_MODEL_TIMING=false
+
 ## Set the color for user input (default: #00cc00)
 #AIDER_USER_INPUT_COLOR=#00cc00
 

@@ -2,7 +2,8 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, call, patch
 
 import git
 
@@ -1432,6 +1433,180 @@ This command will print 'Hello, World!' to the console."""
                     # Verify that editor coder was NOT created or run
                     # (because user rejected the changes)
                     mock_editor.run.assert_not_called()
+
+
+class TestCoderModelTiming(unittest.TestCase):
+    def setUp(self):
+        self.coder = Coder.__new__(Coder)
+        self.coder.io = MagicMock()
+        self.coder.main_model = MagicMock()
+        self.coder.main_model.name = "ollama_chat/local"
+        self.coder.main_model.send_completion.return_value = (MagicMock(), MagicMock())
+        self.coder.stream = False
+        self.coder.show_model_timing = True
+        self.coder.chat_completion_call_hashes = []
+        self.coder.show_send_output = MagicMock()
+        self.coder.calculate_and_show_tokens_and_cost = MagicMock()
+        self.coder._stop_waiting_spinner = MagicMock()
+        self.coder.keyboard_interrupt = MagicMock()
+        self.exceptions = patch("aider.coders.base_coder.LiteLLMExceptions")
+        exceptions = self.exceptions.start().return_value
+        exceptions.exceptions_tuple.return_value = (RuntimeError,)
+        exceptions.get_ex_info.return_value = SimpleNamespace(name="RuntimeError")
+        self.addCleanup(self.exceptions.stop)
+
+    def test_model_timing_disabled_does_not_read_clock(self):
+        self.coder.show_model_timing = False
+        with patch("aider.model_timing.time.perf_counter") as clock:
+            list(self.coder.send([]))
+
+        clock.assert_not_called()
+        self.coder.io.tool_output.assert_not_called()
+        self.coder.calculate_and_show_tokens_and_cost.assert_called_once()
+
+    def test_model_timing_reports_actual_selected_model(self):
+        selected = MagicMock()
+        selected.name = "lm_studio/editor"
+        selected.send_completion.return_value = (MagicMock(), MagicMock())
+        with patch("aider.model_timing.time.perf_counter", side_effect=[10, 12]):
+            list(self.coder.send([], model=selected))
+
+        self.coder.io.tool_output.assert_called_once_with(
+            "Model timing (lm_studio/editor): completed in 2.00s."
+        )
+        self.assertIsNone(self.coder.model_timing)
+
+    def test_model_timing_failure_does_not_report_exception_text(self):
+        self.coder.main_model.send_completion.side_effect = RuntimeError("secret prompt")
+        with patch("aider.model_timing.time.perf_counter", side_effect=[10, 12]):
+            with self.assertRaisesRegex(RuntimeError, "secret prompt"):
+                list(self.coder.send([]))
+
+        self.coder.io.tool_output.assert_called_once_with(
+            "Model timing (ollama_chat/local): failed in 2.00s."
+        )
+
+    def test_model_timing_cancelled(self):
+        self.coder.main_model.send_completion.side_effect = KeyboardInterrupt()
+        with patch("aider.model_timing.time.perf_counter", side_effect=[10, 12]):
+            with self.assertRaises(KeyboardInterrupt):
+                list(self.coder.send([]))
+
+        self.coder.io.tool_output.assert_called_once_with(
+            "Model timing (ollama_chat/local): cancelled in 2.00s."
+        )
+        self.coder.keyboard_interrupt.assert_called_once()
+
+    def test_model_timing_length_limited(self):
+        self.coder.show_send_output.side_effect = FinishReasonLength()
+        with patch("aider.model_timing.time.perf_counter", side_effect=[10, 12]):
+            with self.assertRaises(FinishReasonLength):
+                list(self.coder.send([]))
+
+        self.coder.io.tool_output.assert_called_once_with(
+            "Model timing (ollama_chat/local): length-limited in 2.00s."
+        )
+
+    def test_model_timing_stream_ignores_non_content_chunks(self):
+        chunks = [
+            SimpleNamespace(choices=[]),
+            SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(role="assistant"))]),
+            SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=""))]),
+            SimpleNamespace(
+                choices=[SimpleNamespace(delta=SimpleNamespace(reasoning_content="reasoning"))]
+            ),
+            SimpleNamespace(
+                choices=[SimpleNamespace(delta=SimpleNamespace(content="several tokens"))]
+            ),
+            SimpleNamespace(
+                choices=[SimpleNamespace(delta=SimpleNamespace(function_call={"arguments": "{}"}))]
+            ),
+            SimpleNamespace(choices=[], usage=SimpleNamespace(completion_tokens=5)),
+        ]
+        self.coder.main_model.send_completion.return_value = (MagicMock(), iter(chunks))
+        self.coder.stream = True
+        self.coder.reasoning_tag_name = "think"
+        self.coder.show_pretty = MagicMock(return_value=False)
+        with patch("aider.model_timing.time.perf_counter", side_effect=[10, 10.5, 12]):
+            with patch("aider.coders.base_coder.sys.stdout"):
+                list(self.coder.send([]))
+
+        self.assertEqual(
+            self.coder.io.tool_output.call_args_list,
+            [
+                call(),
+                call(
+                    "Model timing (ollama_chat/local): completed in 2.00s."
+                    " First content chunk: 0.50s. Content chunks: 3 (not tokens)."
+                ),
+            ],
+        )
+
+    def test_model_timing_partial_stream_failure(self):
+        def chunks():
+            yield SimpleNamespace(
+                choices=[SimpleNamespace(delta=SimpleNamespace(content="content"))]
+            )
+            raise RuntimeError("secret response")
+
+        self.coder.main_model.send_completion.return_value = (MagicMock(), chunks())
+        self.coder.stream = True
+        self.coder.show_pretty = MagicMock(return_value=False)
+        self.coder.reasoning_tag_name = "think"
+        with patch("aider.model_timing.time.perf_counter", side_effect=[10, 10.5, 12]):
+            with patch("aider.coders.base_coder.sys.stdout"):
+                with self.assertRaisesRegex(RuntimeError, "secret response"):
+                    list(self.coder.send([]))
+
+        self.assertEqual(
+            self.coder.io.tool_output.call_args_list,
+            [
+                call(),
+                call(
+                    "Model timing (ollama_chat/local): failed in 2.00s."
+                    " First content chunk: 0.50s. Content chunks: 1 (not tokens)."
+                ),
+            ],
+        )
+
+    def test_model_timing_deferred_while_markdown_stream_is_live(self):
+        self.coder.mdstream = MagicMock()
+        self.coder.pending_model_timing_reports = []
+        with patch("aider.model_timing.time.perf_counter", side_effect=[10, 12]):
+            list(self.coder.send([]))
+
+        self.coder.io.tool_output.assert_not_called()
+        self.assertEqual(
+            self.coder.pending_model_timing_reports,
+            ["Model timing (ollama_chat/local): completed in 2.00s."],
+        )
+
+    def test_model_timing_empty_stream(self):
+        self.coder.main_model.send_completion.return_value = (MagicMock(), iter([]))
+        self.coder.stream = True
+        with patch("aider.model_timing.time.perf_counter", side_effect=[10, 12]):
+            list(self.coder.send([]))
+
+        self.coder.io.tool_output.assert_called_once_with(
+            "Model timing (ollama_chat/local): empty in 2.00s."
+            " First content chunk: unavailable. Content chunks: 0 (not tokens)."
+        )
+
+    def test_model_timing_generator_closed_is_cancelled(self):
+        def streaming_response(completion):
+            yield "content"
+
+        self.coder.stream = True
+        self.coder.show_send_output_stream = streaming_response
+        with patch("aider.model_timing.time.perf_counter", side_effect=[10, 12]):
+            response = self.coder.send([])
+            next(response)
+            response.close()
+
+        self.coder.io.tool_output.assert_called_once_with(
+            "Model timing (ollama_chat/local): cancelled in 2.00s."
+            " First content chunk: unavailable. Content chunks: 0 (not tokens)."
+        )
 
 
 if __name__ == "__main__":

@@ -984,6 +984,7 @@ def main(argv=None, input=None, output=None, force_git_root=None, return_coder=F
             map_tokens=map_tokens,
             verbose=args.verbose,
             stream=args.stream,
+            show_model_timing=args.show_model_timing,
             use_git=args.git,
             restore_chat_history=args.restore_chat_history,
             auto_lint=args.auto_lint,

@@ -36,6 +36,7 @@ from aider.history import ChatSummary
 from aider.io import ConfirmGroup, InputOutput
 from aider.linter import Linter
 from aider.llm import litellm
+from aider.model_timing import ModelTiming
 from aider.models import RETRY_TIMEOUT
 from aider.reasoning_tags import (
     REASONING_TAG,
@@ -120,6 +121,7 @@ class Coder:
     chat_language = None
     commit_language = None
     file_watcher = None
+    model_timing = None
 
     @classmethod
     def create(
@@ -338,9 +340,11 @@ class Coder:
         file_watcher=None,
         auto_copy_context=False,
         auto_accept_architect=True,
+        show_model_timing=False,
     ):
         # Fill in a dummy Analytics if needed, but it is never .enable()'d
         self.analytics = analytics if analytics is not None else Analytics()
+        self.show_model_timing = show_model_timing
 
         self.event = self.analytics.event
         self.chat_language = chat_language
@@ -1451,6 +1455,7 @@ class Coder:
         litellm_ex = LiteLLMExceptions()
 
         self.usage_report = None
+        self.pending_model_timing_reports = []
         exhausted = False
         interrupted = False
         try:
@@ -1517,6 +1522,10 @@ class Coder:
 
             # Ensure any waiting spinner is stopped
             self._stop_waiting_spinner()
+
+            for report in self.pending_model_timing_reports:
+                self.io.tool_output(report)
+            self.pending_model_timing_reports = []
 
             self.partial_response_content = self.get_multi_response_content_in_progress(True)
             self.remove_reasoning_content()
@@ -1793,6 +1802,9 @@ class Coder:
         self.io.log_llm_history("TO LLM", format_messages(messages))
 
         completion = None
+        timing = ModelTiming(model.name, self.stream) if self.show_model_timing else None
+        self.model_timing = timing
+        status = "failed"
         try:
             hash_object, completion = model.send_completion(
                 messages,
@@ -1809,7 +1821,13 @@ class Coder:
 
             # Calculate costs for successful responses
             self.calculate_and_show_tokens_and_cost(messages, completion)
+            status = "completed"
+            if timing and self.stream and not timing.content_chunks:
+                status = "empty"
 
+        except FinishReasonLength:
+            status = "length-limited"
+            raise
         except LiteLLMExceptions().exceptions_tuple() as err:
             ex_info = LiteLLMExceptions().get_ex_info(err)
             if ex_info.name == "ContextWindowExceededError":
@@ -1817,9 +1835,15 @@ class Coder:
                 self.calculate_and_show_tokens_and_cost(messages, completion)
             raise
         except KeyboardInterrupt as kbi:
+            status = "cancelled"
             self.keyboard_interrupt()
             raise kbi
+        except GeneratorExit:
+            status = "cancelled"
+            raise
         finally:
+            timing_report = timing.report(status) if timing else None
+            self.model_timing = None
             self.io.log_llm_history(
                 "LLM RESPONSE",
                 format_content("ASSISTANT", self.partial_response_content),
@@ -1832,6 +1856,23 @@ class Coder:
                 args = self.parse_partial_args()
                 if args:
                     self.io.ai_output(json.dumps(args, indent=4))
+            if timing_report:
+                self.show_model_timing_report(timing_report)
+
+    def show_model_timing_report(self, report):
+        # Don't print over the live markdown stream; send_message() shows it when done.
+        if getattr(self, "mdstream", None):
+            self.pending_model_timing_reports.append(report)
+            return
+
+        self._stop_waiting_spinner()
+        if (
+            self.stream
+            and self.partial_response_content
+            and not self.partial_response_content.endswith("\n")
+        ):
+            self.io.tool_output()
+        self.io.tool_output(report)
 
     def show_send_output(self, completion):
         # Stop spinner once we have a response
@@ -1903,6 +1944,14 @@ class Coder:
         for chunk in completion:
             if len(chunk.choices) == 0:
                 continue
+
+            if self.model_timing:
+                delta = chunk.choices[0].delta
+                if any(
+                    getattr(delta, field, None)
+                    for field in ("content", "reasoning_content", "reasoning", "function_call")
+                ):
+                    self.model_timing.record_content_chunk()
 
             if (
                 hasattr(chunk.choices[0], "finish_reason")
