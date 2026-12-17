@@ -326,6 +326,12 @@ def get_parser(default_config_files, git_root):
         help="Enable/disable streaming responses (default: True)",
     )
     group.add_argument(
+        "--show-model-timing",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Show per-request duration and first content chunk latency (not token timing)",
+    )
+    group.add_argument(
         "--user-input-color",
         default="#00cc00",
         help="Set the color for user input (default: #00cc00)",

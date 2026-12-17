@@ -36,6 +36,33 @@ aider --model ollama_chat/<model>
 {: .note }
 Using `ollama_chat/` is recommended over `ollama/`.
 
+## Measuring response timing
+
+Add `--show-model-timing` to see the selected model's client-observed duration
+for each chat request, including failed, cancelled and length-limited attempts:
+
+```
+aider --model ollama_chat/<model> --show-model-timing
+```
+
+For streaming responses, aider also shows time to the first **content chunk**
+and the number of content chunks observed. Role-only, empty and usage-only
+chunks do not count; reasoning and function-call chunks do count.
+Chunks can contain multiple tokens: these are **not token timings** or tokens
+per second. If no content arrives, first-content latency is unavailable, not zero.
+With `--no-stream`, only total request duration is shown.
+Streams that finish without content are labelled `empty`, not `completed`.
+
+These measurements use a monotonic client clock and include waiting, network
+transport and response processing, not just model inference. Each retry is a
+separate attempt; background cache warming, summaries and commit messages are
+not included. Timing is off by default (`--no-show-model-timing`) and adds only
+a terminal report, no new log file or telemetry event. It does not record
+prompts, responses or credentials, and makes no additional model requests.
+Existing chat history and analytics settings are unchanged.
+Timing is independent of aider's token counts and API cost estimates; it does
+not measure electricity use or cost.
+
 
 See the [model warnings](warnings.html)
 section for information on warnings which will occur

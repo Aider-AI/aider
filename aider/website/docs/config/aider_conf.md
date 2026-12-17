@@ -224,6 +224,9 @@ cog.outl("```")
 ## Enable/disable streaming responses (default: True)
 #stream: true
 
+## Show per-request duration and first content chunk latency (not token timing)
+#show-model-timing: false
+
 ## Set the color for user input (default: #00cc00)
 #user-input-color: "#00cc00"
 

@@ -42,6 +42,7 @@ usage: aider [-h] [--model] [--openai-api-key] [--anthropic-api-key]
              [--restore-chat-history | --no-restore-chat-history]
              [--llm-history-file] [--dark-mode] [--light-mode]
              [--pretty | --no-pretty] [--stream | --no-stream]
+             [--show-model-timing | --no-show-model-timing]
              [--user-input-color] [--tool-output-color]
              [--tool-error-color] [--tool-warning-color]
              [--assistant-output-color] [--completion-menu-color]
@@ -323,6 +324,14 @@ Environment variable: `AIDER_STREAM`
 Aliases:
   - `--stream`
   - `--no-stream`
+
+### `--show-model-timing`
+Show per-request duration and first content chunk latency (not token timing)  
+Default: False  
+Environment variable: `AIDER_SHOW_MODEL_TIMING`  
+Aliases:
+  - `--show-model-timing`
+  - `--no-show-model-timing`
 
 ### `--user-input-color VALUE`
 Set the color for user input (default: #00cc00)  

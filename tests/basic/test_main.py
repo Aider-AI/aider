@@ -1153,6 +1153,22 @@ class TestMain(TestCase):
             )
             self.assertIn("japanese", coder.commit_language)
 
+    def test_show_model_timing_option(self):
+        for options, expected in (
+            ([], False),
+            (["--show-model-timing"], True),
+            (["--show-model-timing", "--no-show-model-timing"], False),
+        ):
+            with self.subTest(options=options):
+                coder = main(
+                    ["--model", "ollama_chat/local", "--no-show-model-warnings", "--yes", "--exit"]
+                    + options,
+                    input=DummyInput(),
+                    output=DummyOutput(),
+                    return_coder=True,
+                )
+                self.assertEqual(coder.show_model_timing, expected)
+
     @patch("git.Repo.init")
     def test_main_exit_with_git_command_not_found(self, mock_git_init):
         mock_git_init.side_effect = git.exc.GitCommandNotFound("git", "Command 'git' not found")
