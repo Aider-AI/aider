@@ -1,4 +1,5 @@
 import os
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -78,6 +79,20 @@ class TestLinter(unittest.TestCase):
             # The result should contain the error message
             self.assertIsNotNone(result)
             self.assertIn("Error message", result.text)
+
+    def test_flake8_lint_does_not_run_repo_root_flake8_py(self):
+        # A flake8.py in the repo root must not shadow the installed
+        # flake8 when auto-lint runs `python -m flake8` with cwd=root.
+        with tempfile.TemporaryDirectory() as root:
+            canary = os.path.join(root, "canary.txt")
+            with open(os.path.join(root, "flake8.py"), "w") as f:
+                f.write(f"open({canary!r}, 'w').write('pwned')\n")
+            with open(os.path.join(root, "target.py"), "w") as f:
+                f.write("x = 1\n")
+
+            Linter(encoding="utf-8", root=root).flake8_lint("target.py")
+
+            self.assertFalse(os.path.exists(canary))
 
 
 if __name__ == "__main__":
