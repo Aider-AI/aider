@@ -32,6 +32,40 @@ class TestCommands(TestCase):
         os.chdir(self.original_cwd)
         shutil.rmtree(self.tempdir, ignore_errors=True)
 
+    @mock.patch("aider.commands.shutil.which", return_value="/usr/bin/mise")
+    def test_bare_test_requires_explicit_consent(self, which):
+        io = InputOutput(pretty=False, fancy_input=False, yes=True)
+        commands = Commands(io, mock.Mock(test_cmd=None))
+        with mock.patch.object(commands, "cmd_run") as run:
+            commands.run("/test")
+            run.assert_not_called()  # --yes must not approve a download
+            with mock.patch.object(io, "confirm_ask", return_value=True) as confirm:
+                commands.cmd_test(None)
+                confirm.assert_not_called()
+                commands.run("/test")
+                self.assertEqual(confirm.call_args.kwargs["default"], "n")
+                run.assert_called_once_with(
+                    "mise --no-config x aqua:Mattbusel/throng@0.5.20 -- throng check --repo .",
+                    True,
+                )
+
+    @mock.patch("aider.commands.shutil.which", return_value=None)
+    def test_bare_test_respects_local_commands(self, which):
+        io = mock.Mock()
+        coder = mock.Mock(test_cmd="pytest")
+        commands = Commands(io, coder)
+        with mock.patch.object(commands, "cmd_run") as run:
+            commands.run("/test")
+            run.assert_called_once_with("pytest", True)
+            commands.run("/test cargo test")
+            run.assert_called_with("cargo test", True)
+            which.assert_not_called()
+            coder.test_cmd = None
+            commands.run("/test")
+            self.assertEqual(run.call_count, 2)
+            io.confirm_ask.assert_not_called()
+            io.tool_output.assert_called_once()
+
     def test_cmd_add(self):
         # Initialize the Commands and InputOutput objects
         io = InputOutput(pretty=False, fancy_input=False, yes=True)
