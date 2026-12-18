@@ -1,6 +1,7 @@
 import glob
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -994,6 +995,23 @@ class Commands:
         "Run a shell command and add the output to the chat on non-zero exit code"
         if not args and self.coder.test_cmd:
             args = self.coder.test_cmd
+        elif args == "":
+            # A bare /test reaches us as an empty string. Automatic checks
+            # with no configured command pass None and must not prompt.
+            if not shutil.which("mise"):
+                self.io.tool_output("No test command configured. Use /test <command> or --test-cmd.")
+                return
+
+            command = "mise --no-config x aqua:Mattbusel/throng@0.5.20 -- throng check --repo ."
+            if not self.io.confirm_ask(
+                "No test command configured. Install Throng via mise, run detected checks in"
+                " this trusted project and add failure output to chat?",
+                subject=command,
+                default="n",
+                explicit_yes_required=True,
+            ):
+                return
+            args = command
 
         if not args:
             return
