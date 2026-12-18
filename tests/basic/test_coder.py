@@ -79,6 +79,30 @@ class TestCoder(unittest.TestCase):
 
             self.assertFalse(coder.need_commit_before_edits)
 
+    def test_allowed_to_edit_git_dir_requires_explicit_yes(self):
+        with GitTemporaryDirectory():
+            repo = git.Repo()
+            fname = Path("added.txt")
+            fname.touch()
+            repo.git.add(str(fname))
+            repo.git.commit("-m", "init")
+
+            # Simulate --yes-always: ordinary prompts are auto-approved, but
+            # prompts requiring an explicit yes (like shell commands) are not.
+            io = MagicMock()
+            io.confirm_ask = MagicMock(
+                side_effect=lambda *args, **kwargs: not kwargs.get(
+                    "explicit_yes_required", False
+                )
+            )
+            coder = Coder.create(self.GPT35, None, io, fnames=["added.txt"])
+
+            self.assertFalse(coder.allowed_to_edit(".git/config"))
+            self.assertFalse(coder.allowed_to_edit(".git/hooks/new-hook"))
+            self.assertFalse(Path(".git/hooks/new-hook").exists())
+            # A normal in-repo file is still auto-approved.
+            self.assertTrue(coder.allowed_to_edit("repo.txt"))
+
     def test_allowed_to_edit_dirty(self):
         with GitTemporaryDirectory():
             repo = git.Repo()

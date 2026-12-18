@@ -2190,6 +2190,12 @@ class Coder:
 
     def allowed_to_edit(self, path):
         full_path = self.abs_root_path(path)
+        # Edits inside a .git directory can configure commands that git runs
+        # later (e.g. core.fsmonitor in .git/config, or a hook), so they must
+        # not be auto-approved by --yes-always: require an explicit yes, the
+        # same as for shell commands. abs_root_path resolves symlinks, so a
+        # symlink into .git is caught here too.
+        in_git_dir = ".git" in Path(full_path).parts
         if self.repo:
             need_to_add = not self.repo.path_in_repo(path)
         else:
@@ -2204,7 +2210,9 @@ class Coder:
             return
 
         if not Path(full_path).exists():
-            if not self.io.confirm_ask("Create new file?", subject=path):
+            if not self.io.confirm_ask(
+                "Create new file?", subject=path, explicit_yes_required=in_git_dir
+            ):
                 self.io.tool_output(f"Skipping edits to {path}")
                 return
 
@@ -2216,7 +2224,7 @@ class Coder:
                 # Seems unlikely that we needed to create the file, but it was
                 # actually already part of the repo.
                 # But let's only add if we need to, just to be safe.
-                if need_to_add and self.auto_commits:
+                if need_to_add and self.auto_commits and not in_git_dir:
                     self.repo.repo.git.add(full_path)
 
             self.abs_fnames.add(full_path)
@@ -2226,11 +2234,12 @@ class Coder:
         if not self.io.confirm_ask(
             "Allow edits to file that has not been added to the chat?",
             subject=path,
+            explicit_yes_required=in_git_dir,
         ):
             self.io.tool_output(f"Skipping edits to {path}")
             return
 
-        if need_to_add and self.auto_commits:
+        if need_to_add and self.auto_commits and not in_git_dir:
             self.repo.repo.git.add(full_path)
 
         self.abs_fnames.add(full_path)
