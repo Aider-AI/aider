@@ -137,6 +137,9 @@ class Linter:
         fatal = "E9,F821,F823,F831,F406,F407,F701,F702,F704,F706"
         flake8_cmd = [
             sys.executable,
+            # Isolated mode keeps the repo root (cwd) off sys.path, so a
+            # model-written flake8.py there cannot shadow the real flake8.
+            "-I",
             "-m",
             "flake8",
             f"--select={fatal}",
