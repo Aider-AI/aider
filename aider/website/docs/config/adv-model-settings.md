@@ -52,6 +52,12 @@ in the `.aider.model.metadata.json` file.
 For example, use `deepseek/deepseek-chat`, not just `deepseek-chat`.
 That prefix should match the `litellm_provider` field.
 
+### Optional estimates for missing token prices
+
+For a provider-qualified cloud model whose token prices are missing from Aider's usual model metadata, you can install the `pricing` extra (`pip install 'aider-chat[pricing]'` in Aider's Python environment). Aider can then estimate standard uncached text requests from a bundled rate catalog. The estimates appear in the normal cost report and use provider-specific rates. Existing model metadata retains priority.
+
+For frequently changing provider tariffs, the catalog also offers an [optional hourly live pricing subscription](https://prices.tensorust.com/checkout?plan=pro&channel=sdk-downstream-aider&context=price-freshness). Set `AIDER_LLM_PRICES_KEY` in the environment where Aider runs. The catalog is fetched only when needed. No prompt, source code or request usage is transmitted to the pricing service. The installed catalog is available offline without a key. Cached or non-text requests still rely on the native calculator.
+
 ### Contribute model metadata
 
 Aider relies on

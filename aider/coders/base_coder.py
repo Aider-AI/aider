@@ -37,6 +37,7 @@ from aider.io import ConfirmGroup, InputOutput
 from aider.linter import Linter
 from aider.llm import litellm
 from aider.models import RETRY_TIMEOUT
+from aider.pricing_fallback import cloud_model, estimate_missing_cost
 from aider.reasoning_tags import (
     REASONING_TAG,
     format_reasoning_content,
@@ -2028,20 +2029,44 @@ class Coder:
             tokens_report += f", {format_tokens(cache_hit_tokens)} cache hit"
         tokens_report += f", {format_tokens(self.message_tokens_received)} received."
 
+        estimated = False
         if not self.main_model.info.get("input_cost_per_token"):
-            self.usage_report = tokens_report
-            return
+            missing_price = self.main_model.info.get("input_cost_per_token") is None
+            cost = None
+            if missing_price and completion is not None:
+                try:
+                    cost = litellm.completion_cost(completion_response=completion) or None
+                except Exception:
+                    pass
+            if cost is None and missing_price:
+                cost = estimate_missing_cost(self.main_model, completion)
+                estimated = cost is not None
+            if cost is None:
+                provider, _ = cloud_model(self.main_model)
+                if (
+                    missing_price
+                    and provider
+                    and not getattr(self, "_missing_price_hint_shown", False)
+                ):
+                    self.io.tool_warning(
+                        "Model cost unavailable. Add model metadata or install aider-chat[pricing] "
+                        "for optional pricing estimates. See "
+                        "https://aider.chat/docs/config/adv-model-settings.html"
+                    )
+                    self._missing_price_hint_shown = True
+                self.usage_report = tokens_report
+                return
+        else:
+            try:
+                # Prefer LiteLLM's built-in cost calculator when the model is known.
+                cost = litellm.completion_cost(completion_response=completion)
+            except Exception:
+                cost = 0
 
-        try:
-            # Try and use litellm's built in cost calculator. Seems to work for non-streaming only?
-            cost = litellm.completion_cost(completion_response=completion)
-        except Exception:
-            cost = 0
-
-        if not cost:
-            cost = self.compute_costs_from_tokens(
-                prompt_tokens, completion_tokens, cache_write_tokens, cache_hit_tokens
-            )
+            if not cost:
+                cost = self.compute_costs_from_tokens(
+                    prompt_tokens, completion_tokens, cache_write_tokens, cache_hit_tokens
+                )
 
         self.total_cost += cost
         self.message_cost += cost
@@ -2055,8 +2080,9 @@ class Coder:
             else:
                 return f"{value:.{max(2, 2 - int(math.log10(magnitude)))}f}"
 
+        cost_label = "Estimated cost" if estimated else "Cost"
         cost_report = (
-            f"Cost: ${format_cost(self.message_cost)} message,"
+            f"{cost_label}: ${format_cost(self.message_cost)} message,"
             f" ${format_cost(self.total_cost)} session."
         )
 

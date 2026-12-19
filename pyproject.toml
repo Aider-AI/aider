@@ -33,6 +33,7 @@ dependencies = { file = "requirements.txt" }
 dev = { file = "requirements/requirements-dev.txt" }
 help = { file = "requirements/requirements-help.txt" }
 browser = { file = "requirements/requirements-browser.txt" }
+pricing = { file = "requirements/requirements-pricing.txt" }
 playwright = { file = "requirements/requirements-playwright.txt" }
 
 [tool.setuptools]
