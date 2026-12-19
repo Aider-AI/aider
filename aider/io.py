@@ -885,6 +885,12 @@ class InputOutput:
                     # Treat EOF (Ctrl+D) as if the user pressed Enter
                     res = default
                     break
+                except OSError:
+                    # The terminal cannot be read (for example, stdin is
+                    # not selectable), so nobody can answer the prompt.
+                    # Fail closed instead of crashing or assuming consent.
+                    res = "n"
+                    break
 
                 if not res:
                     res = default

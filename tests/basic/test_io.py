@@ -205,6 +205,16 @@ class TestInputOutput(unittest.TestCase):
         self.assertTrue(result)
         mock_input.assert_not_called()
 
+    def test_confirm_ask_oserror_is_not_consent(self):
+        io = InputOutput(pretty=False, fancy_input=True)
+        io.prompt_session = MagicMock()
+        io.prompt_session.prompt.side_effect = OSError(22, "Invalid argument")
+
+        # A prompt that cannot be read must not crash, and must not be
+        # treated as consent, including for explicit-yes prompts.
+        self.assertFalse(io.confirm_ask("Are you sure?"))
+        self.assertFalse(io.confirm_ask("Run shell command?", explicit_yes_required=True))
+
     @patch("builtins.input")
     def test_confirm_ask_with_group(self, mock_input):
         io = InputOutput(pretty=False, fancy_input=False)
