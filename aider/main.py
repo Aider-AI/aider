@@ -141,13 +141,19 @@ def setup_git(git_root, io):
     if user_name and user_email:
         return repo.working_tree_dir
 
-    with repo.config_writer() as git_config:
-        if not user_name:
-            git_config.set_value("user", "name", "Your Name")
-            io.tool_warning('Update git name with: git config user.name "Your Name"')
-        if not user_email:
-            git_config.set_value("user", "email", "you@example.com")
-            io.tool_warning('Update git email with: git config user.email "you@example.com"')
+    try:
+        with repo.config_writer() as git_config:
+            if not user_name:
+                git_config.set_value("user", "name", "Your Name")
+                io.tool_warning('Update git name with: git config user.name "Your Name"')
+            if not user_email:
+                git_config.set_value("user", "email", "you@example.com")
+                io.tool_warning('Update git email with: git config user.email "you@example.com"')
+    except (OSError,) + ANY_GIT_ERROR as err:
+        # The repo config may not be writable (e.g. aider started in a
+        # system directory). Warn instead of crashing; git operations
+        # that need a user identity will report their own error.
+        io.tool_warning(f"Unable to update git config: {err}")
 
     return repo.working_tree_dir
 

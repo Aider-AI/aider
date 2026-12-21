@@ -126,6 +126,25 @@ class TestMain(TestCase):
         self.assertTrue(gitignore.exists())
         self.assertEqual(".aider*", gitignore.read_text().splitlines()[0])
 
+    def test_setup_git_unwritable_config(self):
+        # Regression test for #6159: if the repo config cannot be written
+        # (e.g. permission denied on .git/config.lock), setup_git should
+        # warn and still return the repo root instead of crashing.
+        with IgnorantTemporaryDirectory():
+            # A repo with no configured identity, so setup_git tries to
+            # write default user.name/user.email into the repo config.
+            git.Repo.init(".")
+            os.environ["GIT_CONFIG_GLOBAL"] = "globalgitconfig"
+            os.environ["GIT_CONFIG_SYSTEM"] = "systemgitconfig"
+            io = InputOutput(pretty=False, yes=True)
+            with patch.object(
+                git.Repo,
+                "config_writer",
+                side_effect=PermissionError(13, "Permission denied", ".git/config.lock"),
+            ):
+                git_root = setup_git(str(Path.cwd()), io)
+            self.assertEqual(Path(git_root).resolve(), Path.cwd().resolve())
+
     def test_check_gitignore(self):
         with GitTemporaryDirectory():
             os.environ["GIT_CONFIG_GLOBAL"] = "globalgitconfig"
