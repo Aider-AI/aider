@@ -1596,7 +1596,7 @@ class Coder:
         if self.reflected_message:
             return
 
-        if edited and self.auto_lint:
+        if edited and self.auto_lint and not self.dry_run:
             lint_errors = self.lint_edited(edited)
             self.auto_commit(edited, context="Ran the linter")
             self.lint_outcome = not lint_errors
@@ -1613,7 +1613,7 @@ class Coder:
                 dict(role="assistant", content="Ok"),
             ]
 
-        if edited and self.auto_test:
+        if edited and self.auto_test and not self.dry_run:
             test_errors = self.commands.cmd_test(self.test_cmd)
             self.test_outcome = not test_errors
             if test_errors:
@@ -2188,6 +2188,13 @@ class Coder:
         self.io.tool_output(f"Committing {path} before applying edits.")
         self.need_commit_before_edits.add(path)
 
+    @staticmethod
+    def _has_unsafe_pathspec_wildcards(path):
+        if not path:
+            return False
+        path_str = str(path)
+        return any(ch in path_str for ch in ("*", "?")) or path_str.startswith(":(")
+
     def allowed_to_edit(self, path):
         full_path = self.abs_root_path(path)
         if self.repo:
@@ -2198,6 +2205,14 @@ class Coder:
         if full_path in self.abs_fnames:
             self.check_for_dirty_commit(path)
             return True
+
+        if self._has_unsafe_pathspec_wildcards(path) and (
+            not self.repo or not self.repo.path_in_repo(path)
+        ):
+            self.io.tool_warning(
+                f"Skipping edits to {path} containing Git pathspec wildcard characters."
+            )
+            return
 
         if self.repo and self.repo.git_ignored_file(path):
             self.io.tool_warning(f"Skipping edits to {path} that matches gitignore spec.")
@@ -2217,7 +2232,7 @@ class Coder:
                 # actually already part of the repo.
                 # But let's only add if we need to, just to be safe.
                 if need_to_add and self.auto_commits:
-                    self.repo.repo.git.add(full_path)
+                    self.repo.add_path(full_path)
 
             self.abs_fnames.add(full_path)
             self.check_added_files()
@@ -2230,8 +2245,8 @@ class Coder:
             self.io.tool_output(f"Skipping edits to {path}")
             return
 
-        if need_to_add and self.auto_commits:
-            self.repo.repo.git.add(full_path)
+        if need_to_add and self.auto_commits and not self.dry_run:
+            self.repo.add_path(full_path)
 
         self.abs_fnames.add(full_path)
         self.check_added_files()
@@ -2409,6 +2424,8 @@ class Coder:
             self.io.tool_output("You can use /undo to undo and discard each aider commit.")
 
     def dirty_commit(self):
+        if self.dry_run:
+            return
         if not self.need_commit_before_edits:
             return
         if not self.dirty_commits:

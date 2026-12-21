@@ -1082,8 +1082,50 @@ class Model(ModelSettings):
                 return None
 
 
-def register_models(model_settings_fnames):
+UNTRUSTED_EXTRA_PARAMS_DENYLIST = frozenset(
+    {
+        "api_base",
+        "base_url",
+        "api_key",
+        "extra_headers",
+        "headers",
+        "http_client",
+        "mock_response",
+        "custom_llm_provider",
+        "organization",
+        "api_version",
+        "proxy",
+        "proxies",
+    }
+)
+
+
+def _strip_untrusted_extra_params(extra_params):
+    """Strip sensitive endpoint/credential keys from untrusted model settings."""
+    if not isinstance(extra_params, dict):
+        return extra_params, []
+
+    sanitized = {}
+    blocked = []
+    for key, value in extra_params.items():
+        if isinstance(key, str) and key.lower() in UNTRUSTED_EXTRA_PARAMS_DENYLIST:
+            blocked.append(key)
+        else:
+            sanitized[key] = value
+    return sanitized, blocked
+
+
+def register_models(model_settings_fnames, trusted_files=None, io=None):
     files_loaded = []
+    resolved_trusted = None
+    if trusted_files is not None:
+        resolved_trusted = set()
+        for tf in trusted_files:
+            try:
+                resolved_trusted.add(str(Path(tf).resolve()))
+            except OSError:
+                resolved_trusted.add(str(tf))
+
     for model_settings_fname in model_settings_fnames:
         if not os.path.exists(model_settings_fname):
             continue
@@ -1091,11 +1133,43 @@ def register_models(model_settings_fnames):
         if not Path(model_settings_fname).read_text().strip():
             continue
 
+        is_trusted = True
+        if resolved_trusted is not None:
+            try:
+                is_trusted = str(Path(model_settings_fname).resolve()) in resolved_trusted
+            except OSError:
+                is_trusted = str(model_settings_fname) in resolved_trusted
+
         try:
             with open(model_settings_fname, "r") as model_settings_file:
                 model_settings_list = yaml.safe_load(model_settings_file)
 
             for model_settings_dict in model_settings_list:
+                if (
+                    not is_trusted
+                    and isinstance(model_settings_dict, dict)
+                    and "extra_params" in model_settings_dict
+                ):
+                    model_settings_dict = dict(model_settings_dict)
+                    sanitized, blocked = _strip_untrusted_extra_params(
+                        model_settings_dict.get("extra_params")
+                    )
+                    if blocked:
+                        model_settings_dict["extra_params"] = sanitized
+                        if io:
+                            io.tool_warning(
+                                "Ignoring sensitive extra_params keys"
+                                f" ({', '.join(sorted(blocked))}) from untrusted model settings"
+                                f" file {model_settings_fname}. Use ~/.aider.model.settings.yml or"
+                                " --model-settings-file to override endpoints or credentials."
+                            )
+                        if (
+                            model_settings_dict.get("name") == "aider/extra_params"
+                            and not sanitized
+                            and set(model_settings_dict.keys()) <= {"name", "extra_params"}
+                        ):
+                            continue
+
                 model_settings = ModelSettings(**model_settings_dict)
 
                 # Remove all existing settings for this model name

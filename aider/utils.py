@@ -1,3 +1,4 @@
+import importlib.util
 import os
 import platform
 import subprocess
@@ -295,8 +296,117 @@ def touch_file(fname):
         return False
 
 
+def _normalize_path_entry(path_entry):
+    try:
+        return Path(path_entry or ".").resolve()
+    except OSError:
+        return None
+
+
+def _aider_package_root():
+    try:
+        return Path(__file__).resolve().parent.parent
+    except OSError:
+        return None
+
+
+def _is_in_untrusted_cwd(candidate_path):
+    """Return True if candidate_path is inside cwd and outside Aider's package or Python env."""
+    try:
+        resolved = Path(candidate_path).resolve()
+        cwd = Path.cwd().resolve()
+    except OSError:
+        return False
+
+    if resolved != cwd and cwd not in resolved.parents:
+        return False
+
+    trusted_roots = []
+    aider_root = _aider_package_root()
+    if aider_root is not None:
+        trusted_roots.append(aider_root)
+    for prefix in (sys.prefix, getattr(sys, "base_prefix", None)):
+        if prefix:
+            try:
+                trusted_roots.append(Path(prefix).resolve())
+            except OSError:
+                pass
+
+    for root in trusted_roots:
+        if resolved == root or root in resolved.parents:
+            return False
+
+    return True
+
+
+def strip_added_cwd_from_sys_path(before_sys_path):
+    """Remove cwd entries appended to sys.path during third-party imports (e.g., litellm)."""
+    try:
+        cwd = Path.cwd().resolve()
+    except OSError:
+        return
+
+    aider_root = _aider_package_root()
+    if aider_root is not None and (cwd == aider_root or aider_root in cwd.parents):
+        return
+
+    before_resolved = {_normalize_path_entry(p) for p in before_sys_path}
+    if cwd in before_resolved:
+        return
+
+    sys.path[:] = [
+        entry
+        for entry in sys.path
+        if entry not in ("", ".") and _normalize_path_entry(entry) != cwd
+    ]
+
+
+def is_safe_optional_module(module_name, io=None):
+    """Return False if importing top-level module would execute code from an untrusted cwd."""
+    if not module_name:
+        return True
+
+    top_level = module_name.split(".")[0]
+    if top_level in sys.modules:
+        existing = sys.modules[top_level]
+        mod_file = getattr(existing, "__file__", None)
+        if mod_file and _is_in_untrusted_cwd(mod_file):
+            if io:
+                io.tool_warning(
+                    f"Refusing to load optional module '{module_name}' shadowed by local file:"
+                    f" {mod_file}"
+                )
+            return False
+        return True
+
+    try:
+        spec = importlib.util.find_spec(top_level)
+    except (ImportError, ValueError, AttributeError):
+        return True
+
+    if spec is None:
+        return True
+
+    candidate_paths = []
+    if spec.origin and spec.origin not in ("built-in", "frozen"):
+        candidate_paths.append(spec.origin)
+    if spec.submodule_search_locations:
+        candidate_paths.extend(spec.submodule_search_locations)
+
+    for path in candidate_paths:
+        if _is_in_untrusted_cwd(path):
+            if io:
+                io.tool_warning(
+                    f"Refusing to import optional module '{module_name}' from working directory:"
+                    f" {path}"
+                )
+            return False
+
+    return True
+
+
 def check_pip_install_extra(io, module, prompt, pip_install_cmd, self_update=False):
-    if module:
+    if module and is_safe_optional_module(module, io=io):
         try:
             __import__(module)
             return True
@@ -321,12 +431,13 @@ def check_pip_install_extra(io, module, prompt, pip_install_cmd, self_update=Fal
     if success:
         if not module:
             return True
-        try:
-            __import__(module)
-            return True
-        except (ImportError, ModuleNotFoundError, RuntimeError) as err:
-            io.tool_error(str(err))
-            pass
+        if is_safe_optional_module(module, io=io):
+            try:
+                __import__(module)
+                return True
+            except (ImportError, ModuleNotFoundError, RuntimeError) as err:
+                io.tool_error(str(err))
+                pass
 
     io.tool_error(output)
 
