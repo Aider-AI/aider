@@ -281,7 +281,7 @@ class GitRepo:
             fnames = [str(self.abs_root_path(fn)) for fn in fnames]
             for fname in fnames:
                 try:
-                    self.repo.git.add(fname)
+                    self.add_path(fname)
                 except ANY_GIT_ERROR as err:
                     self.io.tool_error(f"Unable to add {fname}: {err}")
             cmd += ["--"] + fnames
@@ -296,6 +296,9 @@ class GitRepo:
         try:
             # Use context managers to handle environment variables
             with contextlib.ExitStack() as stack:
+                stack.enter_context(
+                    self.repo.git.custom_environment(GIT_LITERAL_PATHSPECS="1")
+                )
                 if use_attribute_committer:
                     stack.enter_context(
                         set_git_env(
@@ -372,6 +375,11 @@ class GitRepo:
 
         return commit_message
 
+    def add_path(self, fname):
+        """Stage a single path using literal pathspecs so wildcards never expand."""
+        with self.repo.git.custom_environment(GIT_LITERAL_PATHSPECS="1"):
+            self.repo.git.add("--", str(fname))
+
     def get_diffs(self, fnames=None):
         # We always want diffs of index and working dir
 
@@ -395,24 +403,25 @@ class GitRepo:
                 diffs += f"Added {fname}\n"
 
         try:
-            if current_branch_has_commits:
-                args = ["HEAD", "--"] + list(fnames)
-                diffs += self.repo.git.diff(*args, stdout_as_string=False).decode(
+            with self.repo.git.custom_environment(GIT_LITERAL_PATHSPECS="1"):
+                if current_branch_has_commits:
+                    args = ["HEAD", "--"] + list(fnames)
+                    diffs += self.repo.git.diff(*args, stdout_as_string=False).decode(
+                        self.io.encoding, "replace"
+                    )
+                    return diffs
+
+                wd_args = ["--"] + list(fnames)
+                index_args = ["--cached"] + wd_args
+
+                diffs += self.repo.git.diff(*index_args, stdout_as_string=False).decode(
                     self.io.encoding, "replace"
                 )
+                diffs += self.repo.git.diff(*wd_args, stdout_as_string=False).decode(
+                    self.io.encoding, "replace"
+                )
+
                 return diffs
-
-            wd_args = ["--"] + list(fnames)
-            index_args = ["--cached"] + wd_args
-
-            diffs += self.repo.git.diff(*index_args, stdout_as_string=False).decode(
-                self.io.encoding, "replace"
-            )
-            diffs += self.repo.git.diff(*wd_args, stdout_as_string=False).decode(
-                self.io.encoding, "replace"
-            )
-
-            return diffs
         except ANY_GIT_ERROR as err:
             self.io.tool_error(f"Unable to diff: {err}")
 
@@ -598,6 +607,10 @@ class GitRepo:
     def is_dirty(self, path=None):
         if path and not self.path_in_repo(path):
             return True
+
+        if path:
+            with self.repo.git.custom_environment(GIT_LITERAL_PATHSPECS="1"):
+                return self.repo.is_dirty(path=path)
 
         return self.repo.is_dirty(path=path)
 

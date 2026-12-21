@@ -91,7 +91,7 @@ class UnifiedDiffCoder(Coder):
             original, _ = hunk_to_before_after(hunk)
 
             try:
-                content = do_replace(full_path, content, hunk)
+                content = do_replace(full_path, content, hunk, dry_run=self.dry_run)
             except SearchTextNotUnique:
                 errors.append(
                     not_unique_error.format(
@@ -109,7 +109,8 @@ class UnifiedDiffCoder(Coder):
                 continue
 
             # SUCCESS!
-            self.io.write_text(full_path, content)
+            if not self.dry_run:
+                self.io.write_text(full_path, content)
 
         if errors:
             errors = "\n\n".join(errors)
@@ -118,14 +119,15 @@ class UnifiedDiffCoder(Coder):
             raise ValueError(errors)
 
 
-def do_replace(fname, content, hunk):
+def do_replace(fname, content, hunk, dry_run=False):
     fname = Path(fname)
 
     before_text, after_text = hunk_to_before_after(hunk)
 
     # does it want to make a new file?
     if not fname.exists() and not before_text.strip():
-        fname.touch()
+        if not dry_run:
+            fname.touch()
         content = ""
 
     if content is None:

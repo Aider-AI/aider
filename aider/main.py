@@ -337,10 +337,26 @@ def register_models(git_root, model_settings_fname, io, verbose=False):
         ".aider.model.settings.yml", git_root, model_settings_fname
     )
 
+    trusted_files = set()
     try:
-        files_loaded = models.register_models(model_settings_files)
+        trusted_files.add(str((Path.home() / ".aider.model.settings.yml").resolve()))
+    except OSError:
+        pass
+    if model_settings_fname:
+        try:
+            trusted_files.add(str(Path(model_settings_fname).resolve()))
+        except OSError:
+            pass
+
+    try:
+        files_loaded = models.register_models(
+            model_settings_files,
+            trusted_files=trusted_files,
+            io=io,
+        )
         if len(files_loaded) > 0:
-            if verbose:
+            untrusted_loaded = [f for f in files_loaded if f not in trusted_files]
+            if verbose or untrusted_loaded:
                 io.tool_output("Loaded model settings from:")
                 for file_loaded in files_loaded:
                     io.tool_output(f"  - {file_loaded}")  # noqa: E221
@@ -1259,6 +1275,7 @@ def load_slow_imports(swallow=True):
     # This func is called either synchronously or in a thread
     # depending on whether it's been run before for this version and executable.
 
+    before_sys_path = list(sys.path)
     try:
         import httpx  # noqa: F401
         import litellm  # noqa: F401
@@ -1267,6 +1284,8 @@ def load_slow_imports(swallow=True):
     except Exception as e:
         if not swallow:
             raise e
+    finally:
+        utils.strip_added_cwd_from_sys_path(before_sys_path)
 
 
 if __name__ == "__main__":

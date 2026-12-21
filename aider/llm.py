@@ -1,7 +1,9 @@
 import importlib
 import os
+import sys
 import warnings
 
+from aider import utils
 from aider.dump import dump  # noqa: F401
 
 warnings.filterwarnings("ignore", category=UserWarning, module="pydantic")
@@ -34,7 +36,11 @@ class LazyLiteLLM:
         if VERBOSE:
             print("Loading litellm...")
 
-        self._lazy_module = importlib.import_module("litellm")
+        before_sys_path = list(sys.path)
+        try:
+            self._lazy_module = importlib.import_module("litellm")
+        finally:
+            utils.strip_added_cwd_from_sys_path(before_sys_path)
 
         self._lazy_module.suppress_debug_info = True
         self._lazy_module.set_verbose = False

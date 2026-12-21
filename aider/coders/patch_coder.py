@@ -572,12 +572,13 @@ class PatchCoder(Coder):
                         raise DiffError(f"ADD change for {action.path} has no content")
 
                     self.io.tool_output(f"Adding {action.path}")
-                    path_obj.parent.mkdir(parents=True, exist_ok=True)
                     # Ensure single trailing newline, matching reference behavior
                     content_to_write = action.new_content
                     if not content_to_write.endswith("\n"):
                         content_to_write += "\n"
-                    self.io.write_text(full_path, content_to_write)
+                    if not self.dry_run:
+                        path_obj.parent.mkdir(parents=True, exist_ok=True)
+                        self.io.write_text(full_path, content_to_write)
 
                 elif action.type == ActionType.DELETE:
                     self.io.tool_output(f"Deleting {action.path}")
@@ -585,7 +586,7 @@ class PatchCoder(Coder):
                         self.io.tool_warning(
                             f"DELETE Warning: File not found, skipping: {action.path}"
                         )
-                    else:
+                    elif not self.dry_run:
                         path_obj.unlink()
 
                 elif action.type == ActionType.UPDATE:
@@ -619,12 +620,13 @@ class PatchCoder(Coder):
                         self.io.tool_output(f"Updating {action.path}")
 
                     # Ensure parent directory exists for target
-                    target_path_obj.parent.mkdir(parents=True, exist_ok=True)
-                    self.io.write_text(target_full_path, new_content)
+                    if not self.dry_run:
+                        target_path_obj.parent.mkdir(parents=True, exist_ok=True)
+                        self.io.write_text(target_full_path, new_content)
 
-                    # Remove original file *after* successful write to new location if moved
-                    if action.move_path and full_path != target_full_path:
-                        path_obj.unlink()
+                        # Remove original file *after* successful write to new location if moved
+                        if action.move_path and full_path != target_full_path:
+                            path_obj.unlink()
 
                 else:
                     # Should not happen

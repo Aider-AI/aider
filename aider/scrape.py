@@ -14,7 +14,10 @@ aider_user_agent = f"Aider/{__version__} +{urls.website}"
 # platforms.
 
 
-def check_env():
+def check_env(io=None):
+    if not utils.is_safe_optional_module("playwright", io=io):
+        return False, False
+
     try:
         from playwright.sync_api import sync_playwright
 
@@ -38,7 +41,7 @@ def has_playwright():
 
 
 def install_playwright(io):
-    has_pip, has_chromium = check_env()
+    has_pip, has_chromium = check_env(io=io)
     if has_pip and has_chromium:
         return True
 

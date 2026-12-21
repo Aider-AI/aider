@@ -42,6 +42,7 @@ class EditBlockCoder(Coder):
         failed = []
         passed = []
         updated_edits = []
+        effective_dry_run = dry_run or self.dry_run
 
         for edit in edits:
             path, original, updated = edit
@@ -50,7 +51,9 @@ class EditBlockCoder(Coder):
 
             if Path(full_path).exists():
                 content = self.io.read_text(full_path)
-                new_content = do_replace(full_path, content, original, updated, self.fence)
+                new_content = do_replace(
+                    full_path, content, original, updated, self.fence, dry_run=effective_dry_run
+                )
 
             # If the edit failed, and
             # this is not a "create a new file" with an empty original...
@@ -59,7 +62,9 @@ class EditBlockCoder(Coder):
                 # try patching any of the other files in the chat
                 for full_path in self.abs_fnames:
                     content = self.io.read_text(full_path)
-                    new_content = do_replace(full_path, content, original, updated, self.fence)
+                    new_content = do_replace(
+                        full_path, content, original, updated, self.fence, dry_run=effective_dry_run
+                    )
                     if new_content:
                         path = self.get_rel_fname(full_path)
                         break
@@ -67,7 +72,7 @@ class EditBlockCoder(Coder):
             updated_edits.append((path, original, updated))
 
             if new_content:
-                if not dry_run:
+                if not effective_dry_run:
                     self.io.write_text(full_path, new_content)
                 passed.append(edit)
             else:
@@ -361,14 +366,15 @@ def strip_quoted_wrapping(res, fname=None, fence=DEFAULT_FENCE):
     return res
 
 
-def do_replace(fname, content, before_text, after_text, fence=None):
+def do_replace(fname, content, before_text, after_text, fence=None, dry_run=False):
     before_text = strip_quoted_wrapping(before_text, fname, fence)
     after_text = strip_quoted_wrapping(after_text, fname, fence)
     fname = Path(fname)
 
     # does it want to make a new file?
     if not fname.exists() and not before_text.strip():
-        fname.touch()
+        if not dry_run:
+            fname.touch()
         content = ""
 
     if content is None:
