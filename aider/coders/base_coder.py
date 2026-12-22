@@ -1028,8 +1028,12 @@ class Coder:
         self.summarizer_thread.join()
         self.summarizer_thread = None
 
-        if self.summarizing_messages == self.done_messages:
-            self.done_messages = self.summarized_done_messages
+        # Messages added while the summary was being written don't invalidate it.
+        # Use it if the history still starts with what was summarized, and keep the newer messages.
+        old = self.summarizing_messages
+        new = self.summarized_done_messages
+        if old and new and self.done_messages[: len(old)] == old:
+            self.done_messages = new + self.done_messages[len(old) :]
         self.summarizing_messages = None
         self.summarized_done_messages = []
 
