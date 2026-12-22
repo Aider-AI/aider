@@ -500,7 +500,7 @@ def summarize_results(dirname, stats_languages=None):
     variants = defaultdict(set)
 
     for results in all_results:
-        if not results:
+        if not results or "exception" in results:
             continue
 
         res.completed_tests += 1
@@ -707,10 +707,9 @@ def run_test_real(
     if results_fname.exists():
         try:
             res = json.loads(results_fname.read_text())
-            # if res.get("test_timeouts", 0) > 0:
-            #    print(f"{results_fname} test timeouts, redoing...")
-            # else:
-            return res
+            if "exception" not in res:
+                return res
+            print(f"{results_fname} recorded an exception, redoing...")
         except JSONDecodeError:
             print(f"{results_fname} failed to parse, redoing...")
 
