@@ -77,6 +77,54 @@ class TestCommands(TestCase):
             )
             mock_tool_output.assert_any_call(expected_preview)
 
+    def test_copy_fenced_block(self):
+        io = mock.Mock()
+        coder = mock.Mock(done_messages=[], cur_messages=[])
+        commands = Commands(io, coder)
+        reply = "Intro\n```sh\necho hi\n```\nThen:\n~~~python\nif ready:\n    run()\n~~~"
+        coder.cur_messages = [{"role": "assistant", "content": reply}]
+
+        with mock.patch("pyperclip.copy") as copy:
+            commands.run("/copy list")
+            copy.assert_not_called()
+            io.tool_output.assert_any_call("1. sh: echo hi")
+            io.tool_output.assert_any_call("2. python: if ready:")
+
+            commands.run("/copy 2")
+            copy.assert_called_once_with("if ready:\n    run()\n")
+
+    def test_copy_empty_block_leaves_clipboard_unchanged(self):
+        io = mock.Mock()
+        coder = mock.Mock(done_messages=[], cur_messages=[])
+        commands = Commands(io, coder)
+
+        with mock.patch("pyperclip.copy") as copy:
+            for body in ("", "  \n"):
+                with self.subTest(body=body):
+                    io.tool_error.reset_mock()
+                    coder.cur_messages = [{"role": "assistant", "content": f"```\n{body}```"}]
+                    commands.run("/copy 1")
+                    io.tool_error.assert_called_once()
+            copy.assert_not_called()
+
+    def test_copy_invalid_block_leaves_clipboard_unchanged(self):
+        io = mock.Mock()
+        coder = mock.Mock(done_messages=[], cur_messages=[])
+        commands = Commands(io, coder)
+        coder.done_messages = [{"role": "assistant", "content": "```\nhello\n```"}]
+
+        with mock.patch("pyperclip.copy") as copy:
+            for arg in ("0", "-1", "2", "wrong"):
+                with self.subTest(arg=arg):
+                    io.tool_error.reset_mock()
+                    commands.run("/copy " + arg)
+                    io.tool_error.assert_called_once()
+            coder.cur_messages = [{"role": "assistant", "content": "Only `inline code`."}]
+            io.tool_error.reset_mock()
+            commands.run("/copy 1")
+            io.tool_error.assert_called_once()
+            copy.assert_not_called()
+
     def test_cmd_copy_with_cur_messages(self):
         # Initialize InputOutput and Coder instances
         io = InputOutput(pretty=False, fancy_input=False, yes=True)

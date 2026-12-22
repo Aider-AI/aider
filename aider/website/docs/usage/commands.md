@@ -29,7 +29,7 @@ cog.out(get_help_md())
 | **/code** | Ask for changes to your code. If no prompt provided, switches to code mode. |
 | **/commit** | Commit edits to the repo made outside the chat (commit message optional) |
 | **/context** | Enter context mode to see surrounding code context. If no prompt provided, switches to context mode. |
-| **/copy** | Copy the last assistant message to the clipboard |
+| **/copy** | Copy the last reply, list code blocks with /copy list, or copy one with /copy 2 |
 | **/copy-context** | Copy the current chat context as markdown, suitable to paste into a web UI |
 | **/diff** | Display the diff of changes since the last message |
 | **/drop** | Remove files from the chat session to free up context space |
@@ -71,6 +71,13 @@ cog.out(get_help_md())
 You can easily re-send commands or messages.
 Use the up arrow ⬆ to scroll back
 or CONTROL-R to search your message history.
+
+## Copying a code block
+
+Use `/copy list` to see a numbered preview of each fenced code block in the last
+assistant message. Run `/copy 2` to copy the second block without its Markdown
+fences. The list leaves the clipboard unchanged. Use `/copy` on its own to copy
+the entire message.
 
 ## Entering multi-line chat messages
 

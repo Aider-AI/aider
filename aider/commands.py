@@ -9,6 +9,7 @@ from os.path import expanduser
 from pathlib import Path
 
 import pyperclip
+from markdown_it import MarkdownIt
 from PIL import Image, ImageGrab
 from prompt_toolkit.completion import Completion, PathCompleter
 from prompt_toolkit.document import Document
@@ -1526,7 +1527,7 @@ class Commands:
         self.io.toggle_multiline_mode()
 
     def cmd_copy(self, args):
-        "Copy the last assistant message to the clipboard"
+        "Copy the last reply, list code blocks with /copy list, or copy one with /copy 2"
         all_messages = self.coder.done_messages + self.coder.cur_messages
         assistant_messages = [msg for msg in reversed(all_messages) if msg["role"] == "assistant"]
 
@@ -1534,16 +1535,42 @@ class Commands:
             self.io.tool_error("No assistant messages found to copy.")
             return
 
-        last_assistant_message = assistant_messages[0]["content"]
+        content = assistant_messages[0]["content"]
+        if not isinstance(content, str) or not content:
+            self.io.tool_error("The last assistant message has no text to copy.")
+            return
+
+        description = "last assistant message"
+        if args:
+            blocks = [token for token in MarkdownIt().parse(content) if token.type == "fence"]
+            if not blocks:
+                self.io.tool_error("No fenced code blocks in the last assistant message.")
+                return
+
+            if args == "list":
+                for number, block in enumerate(blocks, 1):
+                    info = block.info.split(maxsplit=1)
+                    language = info[0] if info else "code"
+                    first_line = block.content.strip().partition("\n")[0]
+                    self.io.tool_output(f"{number}. {language}: {first_line[:60]}")
+                return
+
+            for number, block in enumerate(blocks, 1):
+                if args == str(number):
+                    if not block.content.strip():
+                        self.io.tool_error(f"Code block {number} is empty.")
+                        return
+                    content = block.content
+                    description = f"code block {number}"
+                    break
+            else:
+                self.io.tool_error(f"Use /copy list or /copy <number> (1-{len(blocks)}).")
+                return
 
         try:
-            pyperclip.copy(last_assistant_message)
-            preview = (
-                last_assistant_message[:50] + "..."
-                if len(last_assistant_message) > 50
-                else last_assistant_message
-            )
-            self.io.tool_output(f"Copied last assistant message to clipboard. Preview: {preview}")
+            pyperclip.copy(content)
+            preview = content[:50] + "..." if len(content) > 50 else content
+            self.io.tool_output(f"Copied {description} to clipboard. Preview: {preview}")
         except pyperclip.PyperclipException as e:
             self.io.tool_error(f"Failed to copy to clipboard: {str(e)}")
             self.io.tool_output(
