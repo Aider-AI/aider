@@ -8,7 +8,7 @@ from pathlib import Path
 import configargparse
 import shtab
 
-from aider import __version__
+from aider import __version__, themes
 from aider.args_formatter import (
     DotEnvFormatter,
     MarkdownHelpFormatter,
@@ -306,6 +306,15 @@ def get_parser(default_config_files, git_root):
         action="store_true",
         help="Use colors suitable for a dark terminal background (default: False)",
         default=False,
+    )
+    group.add_argument(
+        "--theme",
+        choices=themes.CHOICES,
+        default=None,
+        help=(
+            "Color theme: dark, light, high-contrast or no-color (explicit color options,"
+            " --dark-mode and --light-mode win)"
+        ),
     )
     group.add_argument(
         "--light-mode",
