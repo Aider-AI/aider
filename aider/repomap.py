@@ -521,12 +521,21 @@ class RepoMap:
         else:
             pers_args = dict()
 
+        def pagerank(**kwargs):
+            try:
+                return nx.pagerank(G, weight="weight", **kwargs)
+            except ImportError:
+                # A broken/missing scipy (or numpy) install makes the default
+                # scipy-backed pagerank raise ModuleNotFoundError (issue
+                # #6157); the pure-python power method needs neither.
+                return nx.pagerank(G, weight="weight", method="power", **kwargs)
+
         try:
-            ranked = nx.pagerank(G, weight="weight", **pers_args)
+            ranked = pagerank(**pers_args)
         except ZeroDivisionError:
             # Issue #1536
             try:
-                ranked = nx.pagerank(G, weight="weight")
+                ranked = pagerank()
             except ZeroDivisionError:
                 return []
 
