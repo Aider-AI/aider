@@ -1,5 +1,6 @@
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -1432,6 +1433,58 @@ This command will print 'Hello, World!' to the console."""
                     # Verify that editor coder was NOT created or run
                     # (because user rejected the changes)
                     mock_editor.run.assert_not_called()
+
+    def _coder_with_slow_summarizer(self, summary):
+        # The summarizer waits for `release`, so the test can change the history meanwhile
+        started, release = threading.Event(), threading.Event()
+
+        def summarize(messages):
+            started.set()
+            release.wait(timeout=10)
+            return list(summary)
+
+        summarizer = MagicMock()
+        summarizer.too_big.return_value = True
+        summarizer.summarize.side_effect = summarize
+
+        coder = Coder.create(
+            self.GPT35, "diff", io=InputOutput(yes=True), use_git=False, summarizer=summarizer
+        )
+        coder.done_messages = [
+            dict(role="user", content="add a function"),
+            dict(role="assistant", content="done"),
+        ]
+        coder.summarize_start()
+        self.assertTrue(started.wait(timeout=10))
+        return coder, release
+
+    def test_summary_kept_when_messages_added_while_summarizing(self):
+        summary = [
+            dict(role="user", content="I asked you for a function."),
+            dict(role="assistant", content="Ok."),
+        ]
+        coder, release = self._coder_with_slow_summarizer(summary)
+
+        # What move_back_cur_messages() does right after starting the summary
+        note = [
+            dict(role="user", content="I committed the changes with git hash abc1234"),
+            dict(role="assistant", content="Ok."),
+        ]
+        coder.done_messages += note
+        release.set()
+        coder.summarize_end()
+
+        self.assertEqual(coder.done_messages, summary + note)
+
+    def test_summary_dropped_when_history_cleared_while_summarizing(self):
+        summary = [dict(role="user", content="I asked you for a function.")]
+        coder, release = self._coder_with_slow_summarizer(summary)
+
+        coder.done_messages = []  # like /clear
+        release.set()
+        coder.summarize_end()
+
+        self.assertEqual(coder.done_messages, [])
 
 
 if __name__ == "__main__":
