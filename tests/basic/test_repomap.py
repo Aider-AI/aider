@@ -3,9 +3,11 @@ import os
 import re
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import git
+import networkx as nx
 
 from aider.dump import dump  # noqa: F401
 from aider.io import InputOutput
@@ -504,6 +506,34 @@ class TestRepoMapAllLanguages(unittest.TestCase):
 
         # If we reach here, the maps are identical
         self.assertEqual(generated_map_str, expected_map, "Generated map matches expected map")
+
+    def test_get_ranked_tags_falls_back_when_scipy_is_broken(self):
+        # Issue #6157: a broken scipy/numpy install makes the default
+        # scipy-backed nx.pagerank raise ModuleNotFoundError, which used to
+        # crash the whole run instead of falling back to the power method.
+        with IgnorantTemporaryDirectory() as temp_dir:
+            file1 = os.path.join(temp_dir, "file1.py")
+            file2 = os.path.join(temp_dir, "file2.py")
+            with open(file1, "w") as f:
+                f.write("def function1():\n    return 1\n")
+            with open(file2, "w") as f:
+                f.write("from file1 import function1\n\nfunction1()\n")
+
+            io = InputOutput()
+            repo_map = RepoMap(main_model=self.GPT35, root=temp_dir, io=io)
+
+            real_pagerank = nx.pagerank
+
+            def broken_scipy_pagerank(G, weight="weight", method=None, **kwargs):
+                if method != "power":
+                    raise ModuleNotFoundError("No module named 'numpy.char'")
+                return real_pagerank(G, weight=weight, method=method, **kwargs)
+
+            with patch("networkx.pagerank", side_effect=broken_scipy_pagerank):
+                ranked = repo_map.get_ranked_tags([], [file1, file2], set(), set())
+
+            self.assertTrue(ranked)
+            del repo_map
 
 
 if __name__ == "__main__":
