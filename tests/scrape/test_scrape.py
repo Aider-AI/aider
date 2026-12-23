@@ -36,6 +36,8 @@ class TestScrape(unittest.TestCase):
 
     def setUp(self):
         self.io = InputOutput(yes=True)
+        # --yes-always no longer installs packages, so say yes to installing playwright
+        self.io.confirm_ask = MagicMock(return_value=True)
         self.commands = Commands(self.io, None)
 
     def test_cmd_web_imports_playwright(self):

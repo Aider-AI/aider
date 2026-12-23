@@ -23,6 +23,7 @@ def install_from_main_branch(io):
         "Install the development version of aider from the main branch?",
         ["git+https://github.com/Aider-AI/aider.git"],
         self_update=True,
+        explicit_yes_required=False,  # requested with --install-main-branch
     )
 
 
@@ -52,6 +53,8 @@ def install_upgrade(io, latest_version=None):
         new_ver_text,
         ["aider-chat"],
         self_update=True,
+        # latest_version is set when the startup check found it, not when the user ran --upgrade
+        explicit_yes_required=latest_version is not None,
     )
 
     if success:

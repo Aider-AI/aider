@@ -50,6 +50,8 @@ class TestHelp(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         io = InputOutput(pretty=False, yes=True)
+        # --yes-always no longer installs packages, so say yes to installing the help extra
+        io.confirm_ask = MagicMock(return_value=True)
 
         GPT35 = Model("gpt-3.5-turbo")
 
