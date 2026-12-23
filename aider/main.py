@@ -34,6 +34,7 @@ from aider.models import ModelSettings
 from aider.onboarding import offer_openrouter_oauth, select_default_model
 from aider.repo import ANY_GIT_ERROR, GitRepo
 from aider.report import report_uncaught_exceptions
+from aider.themes import apply_theme
 from aider.versioncheck import check_version, install_from_main_branch, install_upgrade
 from aider.watch import FileWatcher
 
@@ -528,6 +529,8 @@ def main(argv=None, input=None, output=None, force_git_root=None, return_coder=F
 
     if args.timeout:
         models.request_timeout = args.timeout
+
+    apply_theme(args, parser)
 
     if args.dark_mode:
         args.user_input_color = "#32FF32"
