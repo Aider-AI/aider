@@ -295,7 +295,9 @@ def touch_file(fname):
         return False
 
 
-def check_pip_install_extra(io, module, prompt, pip_install_cmd, self_update=False):
+def check_pip_install_extra(
+    io, module, prompt, pip_install_cmd, self_update=False, explicit_yes_required=True
+):
     if module:
         try:
             __import__(module)
@@ -314,7 +316,13 @@ def check_pip_install_extra(io, module, prompt, pip_install_cmd, self_update=Fal
         print(printable_shell_command(cmd))  # plain print so it doesn't line-wrap
         return
 
-    if not io.confirm_ask("Run pip install?", default="y", subject=printable_shell_command(cmd)):
+    # --yes-always must not install packages on its own, unless the user asked for the install
+    if not io.confirm_ask(
+        "Run pip install?",
+        default="y",
+        subject=printable_shell_command(cmd),
+        explicit_yes_required=explicit_yes_required,
+    ):
         return
 
     success, output = run_install(cmd)

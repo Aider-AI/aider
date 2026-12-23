@@ -6,8 +6,10 @@ from aider.main import main
 
 
 class TestBrowser(unittest.TestCase):
+    # --yes-always no longer installs packages, so say yes to installing streamlit
+    @patch("aider.io.InputOutput.confirm_ask", return_value=True)
     @patch("aider.main.launch_gui")
-    def test_browser_flag_imports_streamlit(self, mock_launch_gui):
+    def test_browser_flag_imports_streamlit(self, mock_launch_gui, _confirm_ask):
         os.environ["AIDER_ANALYTICS"] = "false"
 
         # Run main with --browser and --yes flags
