@@ -71,12 +71,25 @@ class LiteLLMExceptions:
             # Filter by BaseException because instances of non-exception classes cannot be caught.
             # `litellm.ErrorEventError` is an example of a regular class which just happens to end
             # with `Error`.
-            if var.endswith("Error") and issubclass(getattr(litellm, var), BaseException):
+            if not var.endswith("Error"):
+                continue
+            try:
+                cls = getattr(litellm, var)
+            except AttributeError:
+                continue
+            if isinstance(cls, type) and issubclass(cls, BaseException):
                 if var not in self.exception_info:
                     raise ValueError(f"{var} is in litellm but not in aider's exceptions list")
 
         for var in self.exception_info:
-            ex = getattr(litellm, var)
+            # A litellm version may not provide every exception aider knows
+            # about (e.g. PermissionDeniedError); skip the missing ones
+            # instead of crashing on startup. They cannot be raised by
+            # that litellm version, so there is nothing to catch.
+            try:
+                ex = getattr(litellm, var)
+            except AttributeError:
+                continue
             self.exceptions[ex] = self.exception_info[var]
 
     def exceptions_tuple(self):
