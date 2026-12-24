@@ -1,3 +1,6 @@
+import sys
+import types
+
 from aider.exceptions import ExInfo, LiteLLMExceptions
 
 
@@ -102,3 +105,32 @@ def test_openrouter_error():
     assert "OpenRouter" in ex_info.description
     assert "overloaded" in ex_info.description
     assert "rate" in ex_info.description
+
+
+def test_litellm_exceptions_load_missing_attribute(monkeypatch):
+    """A litellm without some known exceptions must not crash loading.
+
+    Regression test: ``LiteLLMExceptions._load`` used ``getattr(litellm, var)``
+    unguarded, so a litellm build lacking e.g. ``PermissionDeniedError``
+    raised AttributeError and aider crashed before sending any message.
+    """
+    fake_litellm = types.ModuleType("litellm")
+
+    class APIError(Exception):
+        pass
+
+    class AuthenticationError(Exception):
+        pass
+
+    fake_litellm.APIError = APIError
+    fake_litellm.AuthenticationError = AuthenticationError
+
+    def _missing(name):
+        raise AttributeError(f"module 'litellm' has no attribute {name!r}")
+
+    fake_litellm.__getattr__ = _missing
+    monkeypatch.setitem(sys.modules, "litellm", fake_litellm)
+
+    ex = LiteLLMExceptions()
+    assert ex.exceptions[APIError].name == "APIError"
+    assert ex.exceptions[AuthenticationError].name == "AuthenticationError"
