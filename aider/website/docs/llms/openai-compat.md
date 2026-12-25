@@ -37,3 +37,19 @@ aider --model openai/<model-name>
 See the [model warnings](warnings.html)
 section for information on warnings which will occur
 when working with models that aider is not familiar with.
+
+## Example with AEON AI Gateway
+
+For a gateway that serves Claude through an OpenAI-compatible API,
+use the `openai/` prefix even though the model is from Anthropic.
+With your AEON key in `AEON_API_KEY`, run this in a POSIX shell:
+
+```bash
+OPENAI_API_BASE=https://ai-gateway.aeon.xyz/v1 \
+OPENAI_API_KEY="$AEON_API_KEY" \
+aider --model openai/claude-haiku-5-5
+```
+
+The two environment settings apply only to this command.
+Aider uses the prefix to select the adapter and sends
+`claude-haiku-5-5` to the gateway.
