@@ -116,6 +116,7 @@ class Coder:
     num_cache_warming_pings = 0
     suggest_shell_commands = True
     detect_urls = True
+    show_model_warnings = True
     ignore_mentions = None
     chat_language = None
     commit_language = None
@@ -338,6 +339,7 @@ class Coder:
         file_watcher=None,
         auto_copy_context=False,
         auto_accept_architect=True,
+        show_model_warnings=True,
     ):
         # Fill in a dummy Analytics if needed, but it is never .enable()'d
         self.analytics = analytics if analytics is not None else Analytics()
@@ -363,6 +365,7 @@ class Coder:
 
         self.suggest_shell_commands = suggest_shell_commands
         self.detect_urls = detect_urls
+        self.show_model_warnings = show_model_warnings
 
         self.num_cache_warming_pings = num_cache_warming_pings
 
@@ -2243,6 +2246,9 @@ class Coder:
 
     def check_added_files(self):
         if self.warning_given:
+            return
+
+        if not self.show_model_warnings:
             return
 
         warn_number_of_files = 4
