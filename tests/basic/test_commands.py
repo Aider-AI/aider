@@ -2224,3 +2224,34 @@ class TestCommands(TestCase):
             )
             self.assertEqual(new_coder.done_messages, [{"role": "user", "content": "d1"}])
             self.assertEqual(new_coder.cur_messages, [{"role": "user", "content": "c1"}])
+
+    def test_cmd_models_refreshes_and_lists_dynamic_models(self):
+        io = InputOutput(pretty=False, fancy_input=False, yes=True)
+        coder = Coder.create(self.GPT35, None, io)
+        commands = Commands(io, coder)
+
+        dynamic = {"ollama/local-vision:latest": {"mode": "chat", "litellm_provider": "ollama"}}
+        with (
+            mock.patch("aider.models.model_info_manager.refresh_providers") as mock_refresh,
+            mock.patch("aider.models.model_info_manager.get_dynamic_models", return_value=dynamic),
+            mock.patch.object(io, "tool_output") as mock_output,
+        ):
+            commands.cmd_models("")
+            mock_refresh.assert_called_once_with(force=True)
+            mock_output.assert_any_call("- ollama/local-vision:latest")
+
+    def test_cmd_paste_rejects_image_for_non_vision_model(self):
+        from PIL import Image
+
+        io = InputOutput(pretty=False, fancy_input=False, yes=True)
+        coder = Coder.create(self.GPT35, None, io)
+        commands = Commands(io, coder)
+
+        fake_img = Image.new("RGB", (10, 10))
+        with (
+            mock.patch("aider.commands.ImageGrab.grabclipboard", return_value=fake_img),
+            mock.patch.object(io, "tool_error") as mock_error,
+        ):
+            commands.cmd_paste("")
+            mock_error.assert_called_once()
+            self.assertEqual(len(coder.abs_fnames), 0)
