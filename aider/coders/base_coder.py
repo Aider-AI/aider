@@ -1035,7 +1035,6 @@ class Coder:
 
     def move_back_cur_messages(self, message):
         self.done_messages += self.cur_messages
-        self.summarize_start()
 
         # TODO check for impact on image messages
         if message:
@@ -1044,6 +1043,10 @@ class Coder:
                 dict(role="assistant", content="Ok."),
             ]
         self.cur_messages = []
+
+        # Snapshot done_messages *after* it is final, so summarize_end()
+        # can swap in the summarized version.
+        self.summarize_start()
 
     def normalize_language(self, lang_code):
         """
