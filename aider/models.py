@@ -20,6 +20,11 @@ from aider import __version__
 from aider.dump import dump  # noqa: F401
 from aider.llm import litellm
 from aider.openrouter import OpenRouterModelManager
+from aider.provider_models import (
+    OFFICIAL_OPENAI_HOST,
+    ProviderModelRegistry,
+    normalize_base_url,
+)
 from aider.sendchat import ensure_alternating_roles, sanity_check_messages
 from aider.utils import check_pip_install_extra
 
@@ -128,7 +133,7 @@ MODEL_ALIASES = {
 class ModelSettings:
     # Model class needs to have each of these as well
     name: str
-    edit_format: str = "whole"
+    edit_format: str = "diff"
     weak_model_name: Optional[str] = None
     use_repo_map: bool = False
     send_undo_reply: bool = False
@@ -169,17 +174,27 @@ class ModelInfoManager:
         self.cache_dir = Path.home() / ".aider" / "caches"
         self.cache_file = self.cache_dir / "model_prices_and_context_window.json"
         self.content = None
+        self.bundled_model_metadata = {}
         self.local_model_metadata = {}
         self.verify_ssl = True
         self._cache_loaded = False
 
         # Manager for the cached OpenRouter model database
         self.openrouter_manager = OpenRouterModelManager()
+        self.provider_registry = ProviderModelRegistry(self.openrouter_manager)
 
     def set_verify_ssl(self, verify_ssl):
         self.verify_ssl = verify_ssl
-        if hasattr(self, "openrouter_manager"):
+        if hasattr(self, "provider_registry"):
+            self.provider_registry.set_verify_ssl(verify_ssl)
+        elif hasattr(self, "openrouter_manager"):
             self.openrouter_manager.set_verify_ssl(verify_ssl)
+
+    def refresh_providers(self, force=False):
+        self.provider_registry.refresh_providers(force=force)
+
+    def get_dynamic_models(self):
+        return self.provider_registry.list_models()
 
     def _load_cache(self):
         if self._cache_loaded:
@@ -220,11 +235,17 @@ class ModelInfoManager:
             except OSError:
                 pass
 
-    def get_model_from_cached_json_db(self, model):
-        data = self.local_model_metadata.get(model)
-        if data:
-            return data
+    def _merge_info(self, *layers):
+        merged = {}
+        for layer in layers:
+            if not layer:
+                continue
+            for key, val in layer.items():
+                if val is not None or key not in merged:
+                    merged[key] = val
+        return merged
 
+    def _get_model_from_litellm_cache(self, model):
         # Ensure cache is loaded before checking content
         self._load_cache()
 
@@ -246,32 +267,42 @@ class ModelInfoManager:
 
         return dict()
 
+    def get_model_from_cached_json_db(self, model):
+        data = self.local_model_metadata.get(model)
+        if data:
+            return data
+
+        data = self.bundled_model_metadata.get(model)
+        if data:
+            return data
+
+        return self._get_model_from_litellm_cache(model)
+
     def get_model_info(self, model):
-        cached_info = self.get_model_from_cached_json_db(model)
+        user_info = self.local_model_metadata.get(model) or {}
+        bundled_info = self.bundled_model_metadata.get(model) or {}
+        cached_info = self._get_model_from_litellm_cache(model)
+        dynamic_info = self.provider_registry.get_model_info(model) or {}
 
         litellm_info = None
-        if litellm._lazy_module or not cached_info:
+        if litellm._lazy_module or not (cached_info or bundled_info or dynamic_info or user_info):
             try:
                 litellm_info = litellm.get_model_info(model)
             except Exception as ex:
                 if "model_prices_and_context_window.json" not in str(ex):
                     print(str(ex))
 
-        if litellm_info:
-            return litellm_info
+        merged = self._merge_info(cached_info, litellm_info, bundled_info, dynamic_info, user_info)
+        if merged:
+            return merged
 
-        if not cached_info and model.startswith("openrouter/"):
-            # First try using the locally cached OpenRouter model database
-            openrouter_info = self.openrouter_manager.get_model_info(model)
-            if openrouter_info:
-                return openrouter_info
-
+        if model.startswith("openrouter/"):
             # Fallback to legacy web-scraping if the API cache does not contain the model
             openrouter_info = self.fetch_openrouter_model_info(model)
             if openrouter_info:
                 return openrouter_info
 
-        return cached_info
+        return {}
 
     def fetch_openrouter_model_info(self, model):
         """
@@ -431,6 +462,10 @@ class Model(ModelSettings):
                 and "claude-opus-4-7" not in self.name
             ):
                 self.accepts_settings.append("thinking_tokens")
+            if "reasoning_effort" not in self.accepts_settings:
+                self.accepts_settings.append("reasoning_effort")
+
+        if self.info.get("supports_reasoning"):
             if "reasoning_effort" not in self.accepts_settings:
                 self.accepts_settings.append("reasoning_effort")
 
@@ -720,6 +755,14 @@ class Model(ModelSettings):
         else:
             provider = None
 
+        if provider in ("ollama", "ollama_chat"):
+            return dict(keys_in_environment=True, missing_keys=[])
+
+        if provider == "openai" and os.environ.get("OPENAI_API_BASE"):
+            base = normalize_base_url(os.environ.get("OPENAI_API_BASE"))
+            if base and base["host_root"] != OFFICIAL_OPENAI_HOST:
+                return dict(keys_in_environment=True, missing_keys=[])
+
         keymap = dict(
             openrouter="OPENROUTER_API_KEY",
             openai="OPENAI_API_KEY",
@@ -1003,7 +1046,7 @@ class Model(ModelSettings):
 
             kwargs["temperature"] = temperature
 
-        if functions is not None:
+        if functions is not None and self.info.get("supports_function_calling") is not False:
             function = functions[0]
             kwargs["tools"] = [dict(type="function", function=function)]
             kwargs["tool_choice"] = {"type": "function", "function": {"name": function["name"]}}
@@ -1109,8 +1152,13 @@ def register_models(model_settings_fnames):
     return files_loaded
 
 
-def register_litellm_models(model_fnames):
+def register_litellm_models(model_fnames, bundled=False):
     files_loaded = []
+    target = (
+        model_info_manager.bundled_model_metadata
+        if bundled
+        else model_info_manager.local_model_metadata
+    )
     for model_fname in model_fnames:
         if not os.path.exists(model_fname):
             continue
@@ -1124,7 +1172,7 @@ def register_litellm_models(model_fnames):
                 continue
 
             # Defer registration with litellm to faster path.
-            model_info_manager.local_model_metadata.update(model_def)
+            target.update(model_def)
         except Exception as e:
             raise Exception(f"Error loading model definition from {model_fname}: {e}")
 
@@ -1229,7 +1277,9 @@ def fuzzy_match_models(name):
 
     chat_models = set()
     model_metadata = list(litellm.model_cost.items())
+    model_metadata += list(model_info_manager.bundled_model_metadata.items())
     model_metadata += list(model_info_manager.local_model_metadata.items())
+    model_metadata += list(model_info_manager.get_dynamic_models().items())
 
     for orig_model, attrs in model_metadata:
         model = orig_model.lower()
@@ -1258,7 +1308,7 @@ def fuzzy_match_models(name):
     #    return matching_models
 
     # Check for model names containing the name
-    matching_models = [m for m in chat_models if name in m]
+    matching_models = [m for m in chat_models if name in m.lower()]
     if matching_models:
         return sorted(set(matching_models))
 

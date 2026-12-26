@@ -44,6 +44,53 @@ def test_openrouter_get_model_info_from_cache(monkeypatch, tmp_path):
     assert info["litellm_provider"] == "openrouter"
 
 
+def test_openrouter_extracts_capabilities_and_falls_back_to_stale_cache(monkeypatch, tmp_path):
+    """OpenRouterModelManager extracts capabilities and preserves stale cache on failure."""
+    payload = {
+        "data": [
+            {
+                "id": "anthropic/claude-sonnet-4",
+                "name": "Claude Sonnet 4",
+                "context_length": 200000,
+                "pricing": {"prompt": "0.000003", "completion": "0.000015"},
+                "top_provider": {"context_length": 200000, "max_completion_tokens": 64000},
+                "architecture": {"input_modalities": ["text", "image", "file"]},
+                "supported_parameters": ["tools", "reasoning"],
+            }
+        ]
+    }
+
+    monkeypatch.setattr(Path, "home", staticmethod(lambda: tmp_path))
+    monkeypatch.setattr("requests.get", lambda *a, **k: DummyResponse(payload))
+
+    manager = OpenRouterModelManager()
+    info = manager.get_model_info("openrouter/anthropic/claude-sonnet-4")
+
+    assert info["max_input_tokens"] == 200000
+    assert info["max_output_tokens"] == 64000
+    assert info["supports_vision"] is True
+    assert info["supports_pdf_input"] is True
+    assert info["supports_function_calling"] is True
+    assert info["supports_reasoning"] is True
+    assert info["input_modalities"] == ["text", "image", "file"]
+
+    # Expire cache and simulate network failure; stale cache must still be used.
+    import os
+
+    old_mtime = manager.cache_file.stat().st_mtime - (manager.CACHE_TTL + 60)
+    os.utime(manager.cache_file, (old_mtime, old_mtime))
+
+    def fail_get(*a, **k):
+        raise ConnectionError("offline")
+
+    monkeypatch.setattr("requests.get", fail_get)
+
+    manager2 = OpenRouterModelManager()
+    stale_info = manager2.get_model_info("openrouter/anthropic/claude-sonnet-4")
+    assert stale_info["max_input_tokens"] == 200000
+    assert stale_info["supports_vision"] is True
+
+
 def test_model_info_manager_uses_openrouter_manager(monkeypatch):
     """
     ModelInfoManager should delegate to OpenRouterModelManager when litellm

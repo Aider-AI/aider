@@ -203,18 +203,25 @@ class Commands:
         )
 
     def completions_model(self):
-        models = litellm.model_cost.keys()
-        return models
+        dynamic_models = models.model_info_manager.get_dynamic_models().keys()
+        return set(dynamic_models) | set(litellm.model_cost.keys())
 
     def cmd_models(self, args):
         "Search the list of available models"
 
+        models.model_info_manager.refresh_providers(force=True)
         args = args.strip()
 
         if args:
             models.print_matching_models(self.io, args)
         else:
-            self.io.tool_output("Please provide a partial model name to search for.")
+            dynamic_models = models.model_info_manager.get_dynamic_models()
+            if dynamic_models:
+                self.io.tool_output("Available models from configured providers:")
+                for model_id in dynamic_models:
+                    self.io.tool_output(f"- {model_id}")
+            else:
+                self.io.tool_output("Please provide a partial model name to search for.")
 
     def cmd_web(self, args, return_content=False):
         "Scrape a webpage, convert to markdown and send in a message"
@@ -1282,6 +1289,13 @@ class Commands:
             # Check for image first
             image = ImageGrab.grabclipboard()
             if isinstance(image, Image.Image):
+                if not self.coder.main_model.info.get("supports_vision"):
+                    self.io.tool_error(
+                        f"Cannot paste image as {self.coder.main_model.name} does not support"
+                        " images."
+                    )
+                    return
+
                 if args.strip():
                     filename = args.strip()
                     ext = os.path.splitext(filename)[1].lower()

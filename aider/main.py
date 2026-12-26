@@ -388,18 +388,18 @@ def load_dotenv_files(git_root, dotenv_fname, encoding="utf-8"):
 
 
 def register_litellm_models(git_root, model_metadata_fname, io, verbose=False):
-    model_metadata_files = []
-
-    # Add the resource file path
     resource_metadata = importlib_resources.files("aider.resources").joinpath("model-metadata.json")
-    model_metadata_files.append(str(resource_metadata))
-
-    model_metadata_files += generate_search_path_list(
+    user_metadata_files = generate_search_path_list(
         ".aider.model.metadata.json", git_root, model_metadata_fname
     )
 
     try:
-        model_metadata_files_loaded = models.register_litellm_models(model_metadata_files)
+        model_metadata_files_loaded = models.register_litellm_models(
+            [str(resource_metadata)], bundled=True
+        )
+        model_metadata_files_loaded += models.register_litellm_models(
+            user_metadata_files, bundled=False
+        )
         if len(model_metadata_files_loaded) > 0 and verbose:
             io.tool_output("Loaded model metadata from:")
             for model_metadata_file in model_metadata_files_loaded:
@@ -755,6 +755,7 @@ def main(argv=None, input=None, output=None, force_git_root=None, return_coder=F
 
     register_models(git_root, args.model_settings_file, io, verbose=args.verbose)
     register_litellm_models(git_root, args.model_metadata_file, io, verbose=args.verbose)
+    models.model_info_manager.refresh_providers(force=bool(args.list_models))
 
     if args.list_models:
         models.print_matching_models(io, args.list_models)

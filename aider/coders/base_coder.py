@@ -70,6 +70,14 @@ class FinishReasonLength(Exception):
     pass
 
 
+def _get_reasoning_content(obj):
+    for attr in ("reasoning_content", "reasoning", "thinking"):
+        val = getattr(obj, attr, None)
+        if isinstance(val, str) and val:
+            return val
+    return None
+
+
 def wrap_fence(name):
     return f"<{name}>", f"</{name}>"
 
@@ -1854,13 +1862,7 @@ class Coder:
         except AttributeError as func_err:
             show_func_err = func_err
 
-        try:
-            reasoning_content = completion.choices[0].message.reasoning_content
-        except AttributeError:
-            try:
-                reasoning_content = completion.choices[0].message.reasoning
-            except AttributeError:
-                reasoning_content = None
+        reasoning_content = _get_reasoning_content(completion.choices[0].message)
 
         try:
             self.partial_response_content = completion.choices[0].message.content or ""
@@ -1924,13 +1926,7 @@ class Coder:
 
             text = ""
 
-            try:
-                reasoning_content = chunk.choices[0].delta.reasoning_content
-            except AttributeError:
-                try:
-                    reasoning_content = chunk.choices[0].delta.reasoning
-                except AttributeError:
-                    reasoning_content = None
+            reasoning_content = _get_reasoning_content(chunk.choices[0].delta)
 
             if reasoning_content:
                 if not self.got_reasoning_content:
