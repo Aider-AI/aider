@@ -34,6 +34,22 @@ cd /to/your/project
 aider --model openai/<model-name>
 ```
 
+### Use a different provider for one session
+
+On macOS or Linux, you can set both variables for a single command.
+This leaves the API key and endpoint used by other tools in your shell unchanged.
+For example, if you already have `GREENPT_API_KEY` set, run:
+
+```bash
+OPENAI_API_BASE=https://api.greenpt.ai/v1 \
+OPENAI_API_KEY="${GREENPT_API_KEY:?Set GREENPT_API_KEY first}" \
+aider --model openai/deepseek-v4.1-flash-1214
+```
+
+For GLM with API credits, change the last argument to `openai/glm-5.4`.
+Keep the `openai/` prefix even when the host is another provider.
+Use the API root as the base URL, without `/chat/completions`.
+
 See the [model warnings](warnings.html)
 section for information on warnings which will occur
 when working with models that aider is not familiar with.
