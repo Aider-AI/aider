@@ -1009,6 +1009,23 @@ class Model(ModelSettings):
             kwargs["tool_choice"] = {"type": "function", "function": {"name": function["name"]}}
         if self.extra_params:
             kwargs.update(self.extra_params)
+        if self.name.startswith("vertex_ai/") and isinstance(kwargs.get("extra_headers"), dict):
+            extra_headers = dict(kwargs["extra_headers"])
+            beta = extra_headers.get("anthropic-beta")
+            if isinstance(beta, str):
+                kept = [
+                    item.strip()
+                    for item in beta.split(",")
+                    if item.strip() and item.strip() != "prompt-caching-2024-07-31"
+                ]
+                if kept:
+                    extra_headers["anthropic-beta"] = ",".join(kept)
+                else:
+                    extra_headers.pop("anthropic-beta", None)
+            if extra_headers:
+                kwargs["extra_headers"] = extra_headers
+            else:
+                kwargs.pop("extra_headers", None)
         if self.is_ollama() and "num_ctx" not in kwargs:
             num_ctx = int(self.token_count(messages) * 1.25) + 8192
             kwargs["num_ctx"] = num_ctx
