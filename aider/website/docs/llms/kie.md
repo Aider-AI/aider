@@ -1,6 +1,6 @@
 ---
 parent: Connecting to LLMs
-nav_order: 500
+nav_order: 520
 ---
 
 # Kie AI
