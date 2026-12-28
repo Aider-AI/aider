@@ -164,3 +164,20 @@ def test_ai_comment_pattern():
         len(lisp_lines) == lisp_expected
     ), f"Expected {lisp_expected} AI comments in Lisp fixture, found {len(lisp_lines)}"
     assert lisp_has_bang == "!", "Expected at least one bang (!) comment in Lisp fixture"
+
+
+def test_vim_ai_comments(tmp_path):
+    io = InputOutput(pretty=False, fancy_input=False, yes=False)
+    watcher = FileWatcher(MinimalCoder(io))
+    path = tmp_path / "init.vim"
+    path.write_text('let message = "AI! just a string"\n  " explain this AI?\n')
+    assert watcher.get_ai_comments(str(path)) == ([2], ['" explain this AI?'], "?")
+
+    for name in (".vimrc", "_vimrc", "vimrc"):
+        path = tmp_path / name
+        path.write_text('" AI! enable line numbers\n')
+        assert watcher.get_ai_comments(str(path)) == ([1], ['" AI! enable line numbers'], "!")
+
+    path = tmp_path / "example.py"
+    path.write_text('"AI! just a string"\n')
+    assert watcher.get_ai_comments(str(path)) == (None, None, None)
