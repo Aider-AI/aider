@@ -478,6 +478,15 @@ class TestInputOutputMultilineMode(unittest.TestCase):
 @patch("aider.io.is_dumb_terminal", return_value=False)
 @patch.dict(os.environ, {"NO_COLOR": ""})
 class TestInputOutputFormatFiles(unittest.TestCase):
+    def test_readonly_path_when_cwd_is_missing(self, mock_is_dumb_terminal):
+        io = InputOutput(pretty=True, fancy_input=False, root=".")
+        with patch("os.path.abspath", side_effect=FileNotFoundError):
+            output = io.format_files_for_input(["edit.py"], ["docs/notes.md"])
+
+        self.assertIn("Readonly:", output)
+        self.assertIn("docs/notes.md", output)
+        self.assertIn("edit.py", output)
+
     def test_format_files_for_input_pretty_false(self, mock_is_dumb_terminal):
         io = InputOutput(pretty=False, fancy_input=False)
         rel_fnames = ["file1.txt", "file[markup].txt", "ro_file.txt"]
