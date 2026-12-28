@@ -65,10 +65,10 @@ def load_gitignores(gitignore_paths: list[Path]) -> Optional[PathSpec]:
 class FileWatcher:
     """Watches source files for changes and AI comments"""
 
-    # Compiled regex pattern for AI comments
-    ai_comment_pattern = re.compile(
-        r"(?:#|//|--|;+) *(ai\b.*|ai\b.*|.*\bai[?!]?) *$", re.IGNORECASE
-    )
+    comment_prefix = r"(?:#|//|--|;+)"
+    ai_marker = r" *(ai\b.*|.*\bai[?!]?) *$"
+    ai_comment_pattern = re.compile(comment_prefix + ai_marker, re.IGNORECASE)
+    vim_comment_pattern = re.compile(rf'(?:^\s*"|{comment_prefix})' + ai_marker, re.IGNORECASE)
 
     def __init__(self, coder, gitignores=None, verbose=False, analytics=None, root=None):
         self.coder = coder
@@ -263,14 +263,19 @@ class FileWatcher:
         if not content:
             return None, None, None
 
+        name = Path(filepath).name.lower()
+        pattern = self.ai_comment_pattern
+        if name.endswith(".vim") or name.lstrip("._") in ("vimrc", "gvimrc"):
+            pattern = self.vim_comment_pattern
+
         for i, line in enumerate(content.splitlines(), 1):
-            if match := self.ai_comment_pattern.search(line):
+            if match := pattern.search(line):
                 comment = match.group(0).strip()
                 if comment:
                     line_nums.append(i)
                     comments.append(comment)
                     comment = comment.lower()
-                    comment = comment.lstrip("/#-;")  # Added semicolon for Lisp comments
+                    comment = comment.removeprefix('"').lstrip("/#-;")
                     comment = comment.strip()
                     if comment.startswith("ai!") or comment.endswith("ai!"):
                         has_action = "!"
