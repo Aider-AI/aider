@@ -1,6 +1,6 @@
 from .architect_prompts import ArchitectPrompts
 from .ask_coder import AskCoder
-from .base_coder import Coder
+from .base_coder import Coder, UnknownEditFormat
 
 
 class ArchitectCoder(AskCoder):
@@ -34,7 +34,12 @@ class ArchitectCoder(AskCoder):
         new_kwargs = dict(io=self.io, from_coder=self)
         new_kwargs.update(kwargs)
 
-        editor_coder = Coder.create(**new_kwargs)
+        try:
+            editor_coder = Coder.create(**new_kwargs)
+        except UnknownEditFormat as err:
+            self.io.tool_error(str(err))
+            return
+
         editor_coder.cur_messages = []
         editor_coder.done_messages = []
 

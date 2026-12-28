@@ -1327,6 +1327,20 @@ This command will print 'Hello, World!' to the console."""
             with patch("os.environ.get", return_value=None) as mock_env_get:
                 self.assertIsNone(coder.get_user_language())
 
+    def test_architect_invalid_editor_format(self):
+        self.GPT35.editor_edit_format = "editor_diff"
+        io = MagicMock()
+        coder = Coder.create(
+            self.GPT35, "architect", io, use_git=False, auto_accept_architect=True
+        )
+        coder.partial_response_content = "Update the README."
+
+        coder.reply_completed()
+
+        error = io.tool_error.call_args.args[0]
+        self.assertIn("Unknown edit format editor_diff", error)
+        self.assertIn("editor-diff", error)
+
     def test_architect_coder_auto_accept_true(self):
         with GitTemporaryDirectory():
             io = InputOutput(yes=True)
