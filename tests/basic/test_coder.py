@@ -22,6 +22,28 @@ class TestCoder(unittest.TestCase):
         self.webbrowser_patcher = patch("aider.io.webbrowser.open")
         self.mock_webbrowser = self.webbrowser_patcher.start()
 
+    def test_deleted_read_only_pdf_does_not_hide_other_attachments(self):
+        with GitTemporaryDirectory():
+            missing = Path("missing.pdf")
+            missing.touch()
+            Path("kept.pdf").write_bytes(b"pdf")
+            io = InputOutput(yes=True)
+            with patch.dict(self.GPT35.info, supports_pdf_input=True):
+                coder = Coder.create(
+                    self.GPT35, io=io, read_only_fnames=["missing.pdf", "kept.pdf"]
+                )
+                missing.unlink()
+                with patch.object(io, "tool_error") as error:
+                    messages = coder.get_readonly_files_messages()
+
+            error.assert_called_once()
+            self.assertIn("missing.pdf", error.call_args.args[0])
+            self.assertEqual(len(messages[0]["content"]), 2)
+            self.assertEqual(messages[0]["content"][0]["text"], "PDF file: kept.pdf")
+            self.assertEqual(
+                messages[0]["content"][1]["image_url"], "data:application/pdf;base64,cGRm"
+            )
+
     def test_allowed_to_edit(self):
         with GitTemporaryDirectory():
             repo = git.Repo()

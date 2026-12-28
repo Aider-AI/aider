@@ -1,6 +1,5 @@
 #!/usr/bin/env python
 
-import base64
 import hashlib
 import json
 import locale
@@ -659,8 +658,10 @@ class Coder:
     def get_read_only_files_content(self):
         prompt = ""
         for fname in self.abs_read_only_fnames:
+            if is_image_file(fname):
+                continue
             content = self.io.read_text(fname)
-            if content is not None and not is_image_file(fname):
+            if content is not None:
                 relative_fname = self.get_rel_fname(fname)
                 prompt += "\n"
                 prompt += relative_fname
@@ -835,8 +836,9 @@ class Coder:
             if not mime_type:
                 continue
 
-            with open(fname, "rb") as image_file:
-                encoded_string = base64.b64encode(image_file.read()).decode("utf-8")
+            encoded_string = self.io.read_image(fname)
+            if encoded_string is None:
+                continue
             image_url = f"data:{mime_type};base64,{encoded_string}"
             rel_fname = self.get_rel_fname(fname)
 
