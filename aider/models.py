@@ -21,7 +21,8 @@ from aider.dump import dump  # noqa: F401
 from aider.llm import litellm
 from aider.openrouter import OpenRouterModelManager
 from aider.sendchat import ensure_alternating_roles, sanity_check_messages
-from aider.utils import check_pip_install_extra
+from aider.utils import check_pip_install_extra, format_content, format_messages
+from aider.io import InputOutput
 
 RETRY_TIMEOUT = 60
 
@@ -328,13 +329,18 @@ model_info_manager = ModelInfoManager()
 
 class Model(ModelSettings):
     def __init__(
-        self, model, weak_model=None, editor_model=None, editor_edit_format=None, verbose=False
+        self, model, weak_model=None, editor_model=None, editor_edit_format=None, verbose=False, io=None
     ):
         # Map any alias to its canonical name
         model = MODEL_ALIASES.get(model, model)
 
         self.name = model
         self.verbose = verbose
+
+        # Resolve IO first, so weak/editor models can share this instance
+        if io is None:
+            io = InputOutput()
+        self.io = io
 
         self.max_chat_history_tokens = 1024
         self.weak_model = None
@@ -616,6 +622,7 @@ class Model(ModelSettings):
         self.weak_model = Model(
             self.weak_model_name,
             weak_model=False,
+            io=self.io,
         )
         return self.weak_model
 
@@ -635,6 +642,7 @@ class Model(ModelSettings):
             self.editor_model = Model(
                 self.editor_model_name,
                 editor_model=False,
+                io=self.io,
             )
 
         if not self.editor_edit_format:
@@ -1047,6 +1055,8 @@ class Model(ModelSettings):
         if self.verbose:
             dump(messages)
 
+        self.io.log_llm_history("TO LLM", format_messages(messages))
+
         while True:
             try:
                 kwargs = {
@@ -1059,6 +1069,9 @@ class Model(ModelSettings):
                 if not response or not hasattr(response, "choices") or not response.choices:
                     return None
                 res = response.choices[0].message.content
+
+                self.io.log_llm_history("LLM RESPONSE", format_content("ASSISTANT", res))
+
                 from aider.reasoning_tags import remove_reasoning_content
 
                 return remove_reasoning_content(res, self.reasoning_tag)
