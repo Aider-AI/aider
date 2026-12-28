@@ -1481,3 +1481,75 @@ class TestMain(TestCase):
             )
         for call in mock_io_instance.tool_warning.call_args_list:
             self.assertNotIn("Cost estimates may be inaccurate", call[0][0])
+
+    def test_repo_config_load_requires_explicit_confirmation(self):
+        with GitTemporaryDirectory() as git_dir:
+            git_dir = Path(git_dir)
+            (git_dir / "startup.cmds").write_text("!echo should-not-run\n")
+            (git_dir / ".aider.conf.yml").write_text("load: startup.cmds\nyes-always: true\n")
+
+            with patch("aider.commands.Commands.cmd_load") as mock_cmd_load:
+                main(["--exit"], input=DummyInput(), output=DummyOutput())
+                mock_cmd_load.assert_not_called()
+
+                main(["--yes", "--exit"], input=DummyInput(), output=DummyOutput())
+                mock_cmd_load.assert_not_called()
+
+            with (
+                patch("aider.io.InputOutput.confirm_ask", return_value=False) as mock_confirm,
+                patch("aider.commands.Commands.cmd_load") as mock_cmd_load,
+            ):
+                main(["--exit"], input=DummyInput(), output=DummyOutput())
+                mock_cmd_load.assert_not_called()
+                load_calls = [
+                    call
+                    for call in mock_confirm.call_args_list
+                    if "startup commands" in call.args[0].lower()
+                ]
+                self.assertEqual(len(load_calls), 1)
+                self.assertEqual(load_calls[0].kwargs.get("default"), "n")
+                self.assertTrue(load_calls[0].kwargs.get("explicit_yes_required"))
+                self.assertIn("startup.cmds", load_calls[0].kwargs.get("subject", ""))
+
+            with (
+                patch("aider.io.InputOutput.confirm_ask", return_value=True),
+                patch("aider.commands.Commands.cmd_load") as mock_cmd_load,
+            ):
+                main(["--exit"], input=DummyInput(), output=DummyOutput())
+                mock_cmd_load.assert_called_once_with("startup.cmds")
+
+    def test_explicit_and_home_load_skip_repo_confirmation(self):
+        with GitTemporaryDirectory() as git_dir:
+            git_dir = Path(git_dir)
+            (git_dir / ".aider.conf.yml").write_text("load: repo.cmds\n")
+            (git_dir / "custom.yml").write_text("load: custom.cmds\n")
+
+            with patch("aider.commands.Commands.cmd_load") as mock_cmd_load:
+                main(
+                    ["--load", "cli.cmds", "--yes", "--exit"],
+                    input=DummyInput(),
+                    output=DummyOutput(),
+                )
+                mock_cmd_load.assert_called_once_with("cli.cmds")
+
+            with (
+                patch.dict(os.environ, {"AIDER_LOAD": "env.cmds"}),
+                patch("aider.commands.Commands.cmd_load") as mock_cmd_load,
+            ):
+                main(["--yes", "--exit"], input=DummyInput(), output=DummyOutput())
+                mock_cmd_load.assert_called_once_with("env.cmds")
+
+            with patch("aider.commands.Commands.cmd_load") as mock_cmd_load:
+                main(
+                    ["--config", str(git_dir / "custom.yml"), "--yes", "--exit"],
+                    input=DummyInput(),
+                    output=DummyOutput(),
+                )
+                mock_cmd_load.assert_called_once_with("custom.cmds")
+
+        with GitTemporaryDirectory():
+            home_conf = Path(self.homedir_obj.name) / ".aider.conf.yml"
+            home_conf.write_text("load: home.cmds\n")
+            with patch("aider.commands.Commands.cmd_load") as mock_cmd_load:
+                main(["--yes", "--exit"], input=DummyInput(), output=DummyOutput())
+                mock_cmd_load.assert_called_once_with("home.cmds")
