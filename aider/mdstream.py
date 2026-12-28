@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 
 import io
+import re
 import time
 
 from rich import box
@@ -89,6 +90,38 @@ class NoInsetMarkdown(Markdown):
     }
 
 
+def widen_edit_fences(text):
+    """Keep nested Markdown fences inside an edit block, even mid-stream."""
+    if "<<<<<<< SEARCH" not in text or "```" not in text:
+        return text
+
+    lines = text.splitlines(keepends=True)
+    rows = enumerate(lines)
+    for start, line in rows:
+        match = re.fullmatch(r"(`{3,})[^`]*", line.strip())
+        if not match:
+            continue
+        # The filename can appear just inside or outside the opening fence.
+        if not any(row.strip() == "<<<<<<< SEARCH" for row in lines[start + 1 : start + 3]):
+            continue
+
+        fence = match[1]
+        width = len(fence)
+        for end, row in rows:
+            inner = row.strip()
+            if inner == ">>>>>>> REPLACE":
+                break
+            if re.fullmatch(r"`{3,}", inner):
+                width = max(width, len(inner) + 1)
+
+        if width > len(fence):
+            lines[start] = line.replace(fence, "`" * width, 1)
+            if end + 1 < len(lines) and lines[end + 1].strip() == fence:
+                lines[end + 1] = lines[end + 1].replace(fence, "`" * width, 1)
+
+    return "".join(lines)
+
+
 class MarkdownStream:
     """Streaming markdown renderer that progressively displays content with a live updating window.
 
@@ -131,7 +164,7 @@ class MarkdownStream:
         # Render the markdown to a string buffer
         string_io = io.StringIO()
         console = Console(file=string_io, force_terminal=True)
-        markdown = NoInsetMarkdown(text, **self.mdargs)
+        markdown = NoInsetMarkdown(widen_edit_fences(text), **self.mdargs)
         console.print(markdown)
         output = string_io.getvalue()
 
