@@ -57,6 +57,44 @@ def check_config_files_for_yes(config_files):
     return found
 
 
+def get_project_load_config_source(parser, args):
+    """Return the non-home config file path that set `load`, or None."""
+    if not args.load or args.config:
+        return None
+
+    home_conf = (Path.home() / ".aider.conf.yml").resolve()
+    for source, settings in parser.get_source_to_settings_dict().items():
+        if not source.startswith("config_file|") or "load" not in settings:
+            continue
+        conf_path = Path(source.split("|", 1)[1]).resolve()
+        if conf_path != home_conf:
+            return str(conf_path)
+    return None
+
+
+def confirm_project_load(io, load_file, config_source):
+    """Ask for explicit confirmation before executing a repo config `load:` file."""
+    load_path = Path(load_file.strip())
+    preview = ""
+    try:
+        if load_path.is_file():
+            with open(load_path, "r", encoding=io.encoding, errors="replace") as f:
+                preview = f.read(4096)
+                if f.read(1):
+                    preview = preview.rstrip() + "\n..."
+                preview = preview.strip()
+    except OSError:
+        pass
+
+    subject = f"{load_file}\n\n{preview}" if preview else load_file
+    return io.confirm_ask(
+        f"Execute startup commands from {config_source}?",
+        default="n",
+        subject=subject,
+        explicit_yes_required=True,
+    )
+
+
 def get_git_root():
     """Try and guess the git repo, since the conf.yml can be at the repo root"""
     try:
@@ -1121,7 +1159,13 @@ def main(argv=None, input=None, output=None, force_git_root=None, return_coder=F
         io.tool_warning("Cost estimates may be inaccurate when using streaming and caching.")
 
     if args.load:
-        commands.cmd_load(args.load)
+        load_config_source = get_project_load_config_source(parser, args)
+        if load_config_source and not confirm_project_load(io, args.load, load_config_source):
+            io.tool_warning(
+                f"Skipping startup 'load' commands from {load_config_source}: {args.load}"
+            )
+        else:
+            commands.cmd_load(args.load)
 
     if args.message:
         io.add_to_input_history(args.message)
