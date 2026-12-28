@@ -33,19 +33,24 @@
     )
 ) @definition.method
 
-(class_declaration
-    (class_body
-        [
-            (property_declaration
-                (pattern (simple_identifier) @name.definition.property)
-            )
-        ]
-    )
-) @definition.property
+; Swift also parses local let and var bindings as property declarations.
+(source_file
+    (property_declaration
+        (pattern (simple_identifier) @name.definition.property)
+    ) @definition.property
+)
 
-(property_declaration
-    (pattern (simple_identifier) @name.definition.property)
-) @definition.property
+(class_body
+    (property_declaration
+        (pattern (simple_identifier) @name.definition.property)
+    ) @definition.property
+)
+
+(enum_class_body
+    (property_declaration
+        (pattern (simple_identifier) @name.definition.property)
+    ) @definition.property
+)
 
 (function_declaration
     name: (simple_identifier) @name.definition.function) @definition.function
