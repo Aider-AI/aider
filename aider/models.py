@@ -27,7 +27,7 @@ RETRY_TIMEOUT = 60
 
 request_timeout = 600
 
-DEFAULT_MODEL_NAME = "gpt-4o"
+DEFAULT_MODEL_NAME = "gpt-6-luna"
 ANTHROPIC_BETA_HEADER = "prompt-caching-2024-07-31,pdfs-2024-09-25"
 
 OPENAI_MODELS = """
@@ -55,6 +55,7 @@ gpt-4o-mini-2024-07-18
 gpt-5.5
 gpt-5.5-pro
 gpt-5.5-chat-latest
+gpt-6-luna
 gpt-3.5-turbo
 gpt-3.5-turbo-0301
 gpt-3.5-turbo-0613
