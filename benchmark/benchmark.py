@@ -983,7 +983,11 @@ def run_unit_tests(original_dname, testdir, history_fname, test_files):
 
     # Map of file extensions to test commands
     TEST_COMMANDS = {
-        ".py": ["pytest"],
+        # --noconftest: the model can add files besides the solution, and a planted
+        # conftest.py can force every test to report passed. Exercism Python
+        # practice exercises ship no conftest.py, so disabling conftest loading
+        # does not change legitimate grading.
+        ".py": ["pytest", "--noconftest"],
         ".rs": ["cargo", "test", "--", "--include-ignored"],
         ".go": ["go", "test", "./..."],
         ".js": ["/aider/benchmark/npm-test.sh"],
