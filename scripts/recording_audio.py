@@ -299,6 +299,8 @@ def main():
         # Check if we need to generate this file
         needs_update = args.force or (
             timestamp_key not in metadata or metadata[timestamp_key] != message
+        ) and not (
+            os.path.exists(output_file) and os.path.getsize(output_file) > 0
         )
 
         minutes = time_sec // 60

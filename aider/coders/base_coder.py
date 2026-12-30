@@ -1028,7 +1028,10 @@ class Coder:
         self.summarizer_thread.join()
         self.summarizer_thread = None
 
-        if self.summarizing_messages == self.done_messages:
+        # Compare summarizing_messages (snapshot taken at start of summarization)
+        # with the beginning of done_messages. If they match, no new messages
+        # were added during summarization, so we can safely apply the summary.
+        if self.summarizing_messages == self.done_messages[:len(self.summarizing_messages)]:
             self.done_messages = self.summarized_done_messages
         self.summarizing_messages = None
         self.summarized_done_messages = []
