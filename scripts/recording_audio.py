@@ -296,9 +296,15 @@ def main():
         filename = f"{timestamp_key}.mp3"
         output_file = os.path.join(output_dir, filename)
 
-        # Check if we need to generate this file
-        needs_update = args.force or (
-            timestamp_key not in metadata or metadata[timestamp_key] != message
+        # Check if we need to generate this file. Matching metadata alone is
+        # not enough: the audio file itself must exist and be non-empty,
+        # otherwise a partial restore would silently skip missing narration.
+        audio_file_present = os.path.isfile(output_file) and os.path.getsize(output_file) > 0
+        needs_update = (
+            args.force
+            or not audio_file_present
+            or timestamp_key not in metadata
+            or metadata[timestamp_key] != message
         )
 
         minutes = time_sec // 60
