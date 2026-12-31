@@ -461,6 +461,72 @@ class TestCommands(TestCase):
             commands.cmd_commit(commit_message)
             self.assertFalse(repo.is_dirty())
 
+    def test_cmd_commit_staged(self):
+        for message in [None, "Staged only"]:
+            with self.subTest(message=message), GitTemporaryDirectory():
+                repo = git.Repo()
+                staged = Path("staged.txt")
+                partially_staged = Path("partially_staged.txt")
+                staged.write_text("old\n")
+                partially_staged.write_text("first\n" + "same\n" * 10 + "last\n")
+                Path(".gitignore").write_text(".aider*\n")
+                repo.git.add("-A")
+                repo.git.commit("-m", "initial")
+
+                # Stage all of staged.txt, but only the first hunk of partially_staged.txt
+                staged.write_text("new\n")
+                partially_staged.write_text("FIRST\n" + "same\n" * 10 + "last\n")
+                repo.git.add("-A")
+                partially_staged.write_text("FIRST\n" + "same\n" * 10 + "LAST\n")
+                Path("untracked.txt").write_text("new\n")
+
+                io = InputOutput(pretty=False, fancy_input=False, yes=True)
+                coder = Coder.create(self.GPT35, None, io)
+                commands = Commands(io, coder)
+
+                self.assertEqual(
+                    repo.git.diff("--cached", "--name-only").splitlines(),
+                    ["partially_staged.txt", "staged.txt"],
+                )
+                self.assertEqual(
+                    repo.git.diff("--name-only").splitlines(), ["partially_staged.txt"]
+                )
+                self.assertEqual(repo.untracked_files, ["untracked.txt"])
+
+                if message:
+                    commands.run(f"/commit-staged {message}")
+                    self.assertEqual(repo.head.commit.message.strip(), message)
+                else:
+                    with mock.patch.object(GitRepo, "get_commit_message", return_value="Generated"):
+                        commands.run("/commit-staged")
+                    self.assertEqual(repo.head.commit.message.strip(), "Generated")
+
+                self.assertEqual(repo.git.diff("--cached", "--name-only").splitlines(), [])
+                self.assertEqual(
+                    repo.git.diff("--name-only").splitlines(), ["partially_staged.txt"]
+                )
+                self.assertEqual(repo.untracked_files, ["untracked.txt"])
+
+    def test_cmd_commit_staged_nothing_staged(self):
+        with GitTemporaryDirectory():
+            repo = git.Repo()
+            Path("file.txt").write_text("v1\n")
+            repo.git.add("file.txt")
+            repo.git.commit("-m", "initial")
+            Path("file.txt").write_text("v2\n")
+            head_before = repo.head.commit.hexsha
+
+            io = InputOutput(pretty=False, fancy_input=False, yes=True)
+            coder = Coder.create(self.GPT35, None, io)
+            commands = Commands(io, coder)
+
+            with mock.patch.object(io, "tool_warning") as mock_warning:
+                commands.cmd_commit_staged("should not commit")
+                mock_warning.assert_called_once_with("No staged changes to commit.")
+
+            self.assertEqual(repo.head.commit.hexsha, head_before)
+            self.assertTrue(repo.is_dirty())
+
     def test_cmd_add_from_outside_root(self):
         with ChdirTemporaryDirectory() as tmp_dname:
             root = Path("root")

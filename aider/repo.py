@@ -128,7 +128,15 @@ class GitRepo:
         if aider_ignore_file:
             self.aider_ignore_file = Path(aider_ignore_file)
 
-    def commit(self, fnames=None, context=None, message=None, aider_edits=False, coder=None):
+    def commit(
+        self,
+        fnames=None,
+        context=None,
+        message=None,
+        aider_edits=False,
+        coder=None,
+        staged_only=False,
+    ):
         """
         Commit the specified files or all dirty files if none are specified.
 
@@ -141,6 +149,9 @@ class GitRepo:
                                           This affects attribution logic.
             coder (Coder, optional): The Coder instance, used for config and model info.
                                      Defaults to None.
+            staged_only (bool, optional): Commit only the changes already staged in the index,
+                                          leaving unstaged changes untouched. `fnames` is
+                                          ignored when this is True. Defaults to False.
 
         Returns:
             tuple(str, str) or None: The commit hash and commit message if successful,
@@ -198,10 +209,15 @@ class GitRepo:
         - User commit with explicit no-committer: aider_edits=False,
           --no-attribute-committer -> Author=You, Committer=You
         """
-        if not fnames and not self.repo.is_dirty():
-            return
-
-        diffs = self.get_diffs(fnames)
+        if staged_only:
+            fnames = None
+            if not self.has_staged_changes():
+                return
+            diffs = self.get_staged_diffs()
+        else:
+            if not fnames and not self.repo.is_dirty():
+                return
+            diffs = self.get_diffs(fnames)
         if not diffs:
             return
 
@@ -285,7 +301,7 @@ class GitRepo:
                 except ANY_GIT_ERROR as err:
                     self.io.tool_error(f"Unable to add {fname}: {err}")
             cmd += ["--"] + fnames
-        else:
+        elif not staged_only:
             cmd += ["-a"]
 
         original_user_name = self.repo.git.config("--get", "user.name")
@@ -415,6 +431,23 @@ class GitRepo:
             return diffs
         except ANY_GIT_ERROR as err:
             self.io.tool_error(f"Unable to diff: {err}")
+
+    def has_staged_changes(self):
+        """Return True if the index contains changes that are not yet committed."""
+        try:
+            return bool(self.repo.git.diff("--cached", "--name-only").strip())
+        except ANY_GIT_ERROR as err:
+            self.io.tool_error(f"Unable to check staged changes: {err}")
+            return False
+
+    def get_staged_diffs(self):
+        """Return the diff of the index against HEAD (or the empty tree if no commits yet)."""
+        try:
+            return self.repo.git.diff("--cached", stdout_as_string=False).decode(
+                self.io.encoding, "replace"
+            )
+        except ANY_GIT_ERROR as err:
+            self.io.tool_error(f"Unable to diff staged changes: {err}")
 
     def diff_commits(self, pretty, from_commit, to_commit):
         args = []
