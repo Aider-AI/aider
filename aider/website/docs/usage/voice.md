@@ -23,6 +23,24 @@ the aider chat session.
 See the [installation instructions](https://aider.chat/docs/install/optional.html#enable-voice-coding) for
 information on how to enable the `/voice` command.
 
+## Use a separate transcription server
+
+If you run an OpenAI-compatible transcription server that doesn't require a key,
+point `/voice` at its API base. For example, with a local
+[FunASR server](https://github.com/modelscope/FunASR/tree/main/examples/openai_api)
+serving SenseVoice, add these options to your usual command:
+
+```bash
+aider --voice-api-base http://127.0.0.1:8000/v1 --voice-model sensevoice --voice-language auto
+```
+
+Use a server you trust. Aider sends recordings to `/audio/transcriptions` under
+that base, without your chat API key or prompt history. It does not follow redirects
+or retry through another provider. Review the transcript before sending it to chat.
+
+Leave `--voice-api-base` unset to use the usual provider and credentials.
+The default transcription model is `whisper-1`.
+
 <br/>
 <div class="chat-transcript" markdown="1">
 

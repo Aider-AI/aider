@@ -42,6 +42,8 @@ class Commands:
             self.io,
             None,
             voice_language=self.voice_language,
+            voice_input_device=self.voice_input_device,
+            voice_format=self.voice_format,
             verify_ssl=self.verify_ssl,
             args=self.args,
             parser=self.parser,
@@ -1253,12 +1255,18 @@ class Commands:
         "Record and transcribe voice input"
 
         if not self.voice:
-            if "OPENAI_API_KEY" not in os.environ:
-                self.io.tool_error("To use /voice you must provide an OpenAI API key.")
+            api_base = getattr(self.args, "voice_api_base", None)
+            if api_base is None and "OPENAI_API_KEY" not in os.environ:
+                self.io.tool_error(
+                    "To use /voice, set --voice-api-base or provide an OpenAI API key."
+                )
                 return
             try:
                 self.voice = voice.Voice(
-                    audio_format=self.voice_format or "wav", device_name=self.voice_input_device
+                    audio_format=self.voice_format or "wav",
+                    device_name=self.voice_input_device,
+                    api_base=api_base,
+                    model=getattr(self.args, "voice_model", "whisper-1"),
                 )
             except voice.SoundDeviceError:
                 self.io.tool_error(

@@ -358,6 +358,12 @@
 #################
 # Voice settings:
 
+## Use a separate OpenAI-compatible transcription server without sending an API key
+#voice-api-base: xxx
+
+## Specify the transcription model for /voice (default: whisper-1)
+#voice-model: whisper-1
+
 ## Audio format for voice recording (default: wav). webm and mp3 require ffmpeg
 #voice-format: wav
 
