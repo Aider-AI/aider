@@ -338,7 +338,6 @@ class GitRepo:
             language_instruction = f"\n- Is written in {user_language}."
         system_content = system_content.format(language_instruction=language_instruction)
 
-        commit_message = None
         for model in self.models:
             spinner_text = f"Generating commit message with {model.name}"
             with WaitingSpinner(spinner_text):
@@ -358,19 +357,13 @@ class GitRepo:
                 if max_tokens and num_tokens > max_tokens:
                     continue
 
-                commit_message = model.simple_send_with_retries(messages)
+                commit_message = (model.simple_send_with_retries(messages) or "").strip()
+                if commit_message.startswith('"') and commit_message.endswith('"'):
+                    commit_message = commit_message[1:-1].strip()
                 if commit_message:
-                    break  # Found a model that could generate the message
+                    return commit_message
 
-        if not commit_message:
-            self.io.tool_error("Failed to generate commit message!")
-            return
-
-        commit_message = commit_message.strip()
-        if commit_message and commit_message[0] == '"' and commit_message[-1] == '"':
-            commit_message = commit_message[1:-1].strip()
-
-        return commit_message
+        self.io.tool_error("Failed to generate commit message!")
 
     def get_diffs(self, fnames=None):
         # We always want diffs of index and working dir
