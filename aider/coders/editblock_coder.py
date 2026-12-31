@@ -42,6 +42,24 @@ class EditBlockCoder(Coder):
         failed = []
         passed = []
         updated_edits = []
+        revisions = {}
+        edits = list(edits)
+
+        def try_edit(full_path, original, updated):
+            previous, origins = revisions.get(full_path, (None, None))
+            # Resolve chained edits against the same text in both passes. On a
+            # real write, discard line positions if the file changed externally.
+            if previous is not None and (dry_run or self.io.dry_run):
+                content = previous
+            else:
+                content = self.io.read_text(full_path)
+                if previous is None or content != previous:
+                    origins = [] if len(edits) > 1 else None
+
+            result = do_replace(full_path, content, original, updated, self.fence, origins)
+            if result:
+                revisions[full_path] = result, origins
+            return result
 
         for edit in edits:
             path, original, updated = edit
@@ -49,8 +67,7 @@ class EditBlockCoder(Coder):
             new_content = None
 
             if Path(full_path).exists():
-                content = self.io.read_text(full_path)
-                new_content = do_replace(full_path, content, original, updated, self.fence)
+                new_content = try_edit(full_path, original, updated)
 
             # If the edit failed, and
             # this is not a "create a new file" with an empty original...
@@ -58,8 +75,7 @@ class EditBlockCoder(Coder):
             if not new_content and original.strip():
                 # try patching any of the other files in the chat
                 for full_path in self.abs_fnames:
-                    content = self.io.read_text(full_path)
-                    new_content = do_replace(full_path, content, original, updated, self.fence)
+                    new_content = try_edit(full_path, original, updated)
                     if new_content:
                         path = self.get_rel_fname(full_path)
                         break
@@ -131,44 +147,76 @@ def prep(content):
     return content, lines
 
 
-def perfect_or_whitespace(whole_lines, part_lines, replace_lines):
+def perfect_or_whitespace(whole_lines, part_lines, replace_lines, origins=None):
     # Try for a perfect match
-    res = perfect_replace(whole_lines, part_lines, replace_lines)
+    res = perfect_replace(whole_lines, part_lines, replace_lines, origins)
     if res:
         return res
 
     # Try being flexible about leading whitespace
     res = replace_part_with_missing_leading_whitespace(whole_lines, part_lines, replace_lines)
     if res:
+        if origins is not None:
+            origins.clear()
         return res
 
 
-def perfect_replace(whole_lines, part_lines, replace_lines):
+def _original_span(origins, start, size):
+    """Inserted lines have no origin. Deletions can bring unrelated lines together."""
+    if not origins:
+        return True
+    first = origins[start]
+    return first is not None and all(origins[start + k] == first + k for k in range(1, size))
+
+
+def perfect_replace(whole_lines, part_lines, replace_lines, origins=None):
     part_tup = tuple(part_lines)
     part_len = len(part_lines)
+    match = None
 
     for i in range(len(whole_lines) - part_len + 1):
         whole_tup = tuple(whole_lines[i : i + part_len])
         if part_tup == whole_tup:
-            res = whole_lines[:i] + replace_lines + whole_lines[i + part_len :]
-            return "".join(res)
+            # Prefer the first untouched match. A move may have inserted a
+            # copy above it, but chained edits can still target new lines.
+            if _original_span(origins, i, part_len):
+                match = i
+                break
+            if match is None:
+                match = i
+
+    if match is None:
+        return
+    end = match + part_len
+    res = whole_lines[:match] + replace_lines + whole_lines[end:]
+    if origins is not None and res:
+        # Keep line numbers for context inside this block only: aligning
+        # the entire file could mistake an inserted copy for the original.
+        if not origins:
+            origins.extend(range(len(whole_lines)))
+        replacement = [None] * len(replace_lines)
+        matcher = SequenceMatcher(None, part_lines, replace_lines, autojunk=False)
+        for old, new, size in matcher.get_matching_blocks():
+            replacement[new : new + size] = origins[match + old : match + old + size]
+        origins[match:end] = replacement
+    return "".join(res)
 
 
-def replace_most_similar_chunk(whole, part, replace):
+def replace_most_similar_chunk(whole, part, replace, origins=None):
     """Best efforts to find the `part` lines in `whole` and replace them with `replace`"""
 
     whole, whole_lines = prep(whole)
     part, part_lines = prep(part)
     replace, replace_lines = prep(replace)
 
-    res = perfect_or_whitespace(whole_lines, part_lines, replace_lines)
+    res = perfect_or_whitespace(whole_lines, part_lines, replace_lines, origins)
     if res:
         return res
 
     # drop leading empty line, GPT sometimes adds them spuriously (issue #25)
     if len(part_lines) > 2 and not part_lines[0].strip():
         skip_blank_line_part_lines = part_lines[1:]
-        res = perfect_or_whitespace(whole_lines, skip_blank_line_part_lines, replace_lines)
+        res = perfect_or_whitespace(whole_lines, skip_blank_line_part_lines, replace_lines, origins)
         if res:
             return res
 
@@ -176,6 +224,8 @@ def replace_most_similar_chunk(whole, part, replace):
     try:
         res = try_dotdotdots(whole, part, replace)
         if res:
+            if origins is not None:
+                origins.clear()
             return res
     except ValueError:
         pass
@@ -361,7 +411,7 @@ def strip_quoted_wrapping(res, fname=None, fence=DEFAULT_FENCE):
     return res
 
 
-def do_replace(fname, content, before_text, after_text, fence=None):
+def do_replace(fname, content, before_text, after_text, fence=None, origins=None):
     before_text = strip_quoted_wrapping(before_text, fname, fence)
     after_text = strip_quoted_wrapping(after_text, fname, fence)
     fname = Path(fname)
@@ -377,8 +427,14 @@ def do_replace(fname, content, before_text, after_text, fence=None):
     if not before_text.strip():
         # append to existing file, or start a new file
         new_content = content + after_text
+        if origins is not None and after_text:
+            if not origins:
+                origins.extend(range(len(content.splitlines())))
+            if content and not content.endswith("\n"):
+                origins[-1] = None
+            origins.extend([None] * (len(new_content.splitlines()) - len(origins)))
     else:
-        new_content = replace_most_similar_chunk(content, before_text, after_text)
+        new_content = replace_most_similar_chunk(content, before_text, after_text, origins)
 
     return new_content
 

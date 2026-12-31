@@ -13,6 +13,89 @@ from aider.models import Model
 from aider.utils import ChdirTemporaryDirectory
 
 
+class TestEditBlockBatch(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.target = Path(tmp.name) / "target.txt"
+        self.other = Path(tmp.name) / "other.txt"
+        self.coder = eb.EditBlockCoder.__new__(eb.EditBlockCoder)
+        self.coder.root = tmp.name
+        self.coder.abs_root_path_cache = {}
+        self.coder.abs_fnames = {str(self.target), str(self.other)}
+        self.coder.io = InputOutput(yes=True)
+
+    def test_move_line_before_its_original_location(self):
+        before = "start\nend\nmiddle\nmove\n"
+        self.target.write_text(before)
+        edits = [
+            ("target.txt", "start\nend\n", "start\nmove\nend\n"),
+            ("target.txt", "move\n", ""),
+        ]
+        resolved = self.coder.apply_edits_dry_run(edits)
+        self.assertEqual(self.target.read_text(), before)
+        self.coder.apply_edits(resolved)
+        self.assertEqual(self.target.read_text(), "start\nmove\nend\nmiddle\n")
+
+    def test_first_original_match_after_file_fallback(self):
+        self.target.write_text("first\nrepeat\nrepeat\n")
+        self.other.write_text("unchanged\n")
+        edits = [
+            ("other.txt", "first\n", "first\nrepeat\n"),
+            ("target.txt", "repeat\n", "changed\n"),
+        ]
+        resolved = self.coder.apply_edits_dry_run(edits)
+        self.assertEqual([e[0] for e in resolved], ["target.txt", "target.txt"])
+        self.coder.apply_edits(resolved)
+        self.assertEqual(self.target.read_text(), "first\nrepeat\nchanged\nrepeat\n")
+        self.assertEqual(self.other.read_text(), "unchanged\n")
+
+    def test_chained_edits_stay_in_the_requested_file(self):
+        self.target.write_text("before\n")
+        self.other.write_text("intermediate\n")
+        edits = [
+            ("target.txt", "before\n", "intermediate\n"),
+            ("target.txt", "intermediate\n", "after\n"),
+        ]
+        resolved = self.coder.apply_edits_dry_run(edits)
+        self.assertEqual([e[0] for e in resolved], ["target.txt", "target.txt"])
+        self.coder.apply_edits(resolved)
+        self.assertEqual(self.target.read_text(), "after\n")
+        self.assertEqual(self.other.read_text(), "intermediate\n")
+
+    def test_repeated_context_is_still_an_original_match(self):
+        self.target.write_text("a\nkeep\nb\nkeep\n")
+        self.coder.apply_edits(
+            [
+                ("target.txt", "a\nkeep\nb\n", "A\nkeep\nB\n"),
+                ("target.txt", "keep\n", "changed\n"),
+            ]
+        )
+        self.assertEqual(self.target.read_text(), "A\nchanged\nB\nkeep\n")
+
+    def test_deletion_can_create_a_new_multiline_match(self):
+        self.target.write_text("a\nremove\nb\ngap\na\nb\n")
+        self.coder.apply_edits(
+            [
+                ("target.txt", "remove\n", ""),
+                ("target.txt", "a\nb\n", "changed\n"),
+            ]
+        )
+        self.assertEqual(self.target.read_text(), "a\nb\ngap\nchanged\n")
+
+    def test_chained_edits_in_cli_dry_run(self):
+        self.coder.io.dry_run = True
+        self.target.write_text("before\n")
+        self.other.write_text("other\n")
+        self.coder.apply_edits(
+            [
+                ("target.txt", "before\n", "intermediate\n"),
+                ("target.txt", "intermediate\n", "after\n"),
+            ]
+        )
+        self.assertEqual(self.target.read_text(), "before\n")
+
+
 class TestUtils(unittest.TestCase):
     def setUp(self):
         self.GPT35 = Model("gpt-3.5-turbo")
