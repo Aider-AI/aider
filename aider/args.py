@@ -699,6 +699,17 @@ def get_parser(default_config_files, git_root):
     ##########
     group = parser.add_argument_group("Voice settings")
     group.add_argument(
+        "--voice-api-base",
+        metavar="VOICE_API_BASE",
+        help="Use a separate OpenAI-compatible transcription server without sending an API key",
+    )
+    group.add_argument(
+        "--voice-model",
+        metavar="VOICE_MODEL",
+        default="whisper-1",
+        help="Specify the transcription model for /voice (default: whisper-1)",
+    )
+    group.add_argument(
         "--voice-format",
         metavar="VOICE_FORMAT",
         default="wav",

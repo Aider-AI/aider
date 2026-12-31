@@ -5,6 +5,7 @@ import tempfile
 import time
 import warnings
 
+import httpx
 from prompt_toolkit.shortcuts import prompt
 
 from aider.llm import litellm
@@ -37,7 +38,9 @@ class Voice:
 
     threshold = 0.15
 
-    def __init__(self, audio_format="wav", device_name=None):
+    def __init__(self, audio_format="wav", device_name=None, api_base=None, model="whisper-1"):
+        self.api_base = api_base
+        self.model = model
         if sf is None:
             raise SoundDeviceError
         try:
@@ -164,20 +167,47 @@ class Voice:
             except Exception as e:
                 print(f"Unexpected error during audio conversion: {e}")
 
-        with open(filename, "rb") as fh:
-            try:
-                transcript = litellm.transcription(
-                    model="whisper-1", file=fh, prompt=history, language=language
-                )
-            except Exception as err:
-                print(f"Unable to transcribe {filename}: {err}")
-                return
-
-        if filename != temp_wav:
+        try:
+            with open(filename, "rb") as fh:
+                return self.transcribe(fh, history, language)
+        except Exception as err:
+            print(f"Unable to transcribe {filename}: {err}")
+        finally:
             os.remove(filename)
 
-        text = transcript.text
-        return text
+    def transcribe(self, fh, history=None, language=None):
+        if self.api_base is None:
+            return litellm.transcription(
+                model=self.model, file=fh, prompt=history, language=language
+            ).text
+
+        # Keep chat credentials, prompts and provider settings out of this request.
+        url = httpx.URL(self.api_base.rstrip("/") + "/audio/transcriptions")
+        if (
+            url.scheme not in ("http", "https")
+            or not url.host
+            or url.userinfo
+            or url.query
+            or url.fragment
+        ):
+            raise ValueError("Expected an HTTP(S) base URL without credentials, query or fragment")
+
+        data = {"model": self.model, "response_format": "json"}
+        if language:
+            data["language"] = language
+        response = httpx.post(
+            url,
+            files={"file": fh},
+            data=data,
+            timeout=120,
+            trust_env=False,
+            follow_redirects=False,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict) or not isinstance(payload.get("text"), str):
+            raise ValueError("Transcription response is missing a text field")
+        return payload["text"]
 
 
 if __name__ == "__main__":

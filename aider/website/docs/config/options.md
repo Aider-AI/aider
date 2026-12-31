@@ -76,7 +76,8 @@ usage: aider [-h] [--model] [--openai-api-key] [--anthropic-api-key]
              [--gui | --no-gui | --browser | --no-browser]
              [--copy-paste | --no-copy-paste] [--apply]
              [--apply-clipboard-edits] [--exit] [--show-repo-map]
-             [--show-prompts] [--voice-format] [--voice-language]
+             [--show-prompts] [--voice-api-base] [--voice-model]
+             [--voice-format] [--voice-language]
              [--voice-input-device] [--disable-playwright] [--file]
              [--read] [--vim] [--chat-language] [--commit-language]
              [--yes-always] [-v] [--load] [--encoding]
@@ -664,6 +665,15 @@ Default: False
 Environment variable: `AIDER_SHOW_PROMPTS`  
 
 ## Voice settings:
+
+### `--voice-api-base VOICE_API_BASE`
+Use a separate OpenAI-compatible transcription server without sending an API key  
+Environment variable: `AIDER_VOICE_API_BASE`  
+
+### `--voice-model VOICE_MODEL`
+Specify the transcription model for /voice (default: whisper-1)  
+Default: whisper-1  
+Environment variable: `AIDER_VOICE_MODEL`  
 
 ### `--voice-format VOICE_FORMAT`
 Audio format for voice recording (default: wav). webm and mp3 require ffmpeg  
