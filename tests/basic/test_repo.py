@@ -153,6 +153,25 @@ class TestRepo(unittest.TestCase):
         self.assertEqual(first_call_messages, second_call_messages)
 
     @patch("aider.models.Model.simple_send_with_retries")
+    def test_get_commit_message_skips_blank_responses(self, mock_send):
+        repo = GitRepo(InputOutput(), None, None, models=[self.GPT35, Model("gpt-4")])
+
+        for blank in (" \t\n", '  "  "  '):
+            with self.subTest(blank=blank):
+                mock_send.side_effect = [blank, ' "fallback message" ']
+                result = repo.get_commit_message("dummy diff", "dummy context")
+                self.assertEqual(result, "fallback message")
+
+    @patch("aider.models.Model.simple_send_with_retries")
+    def test_get_commit_message_all_blank(self, mock_send):
+        mock_send.side_effect = ["  ", '""']
+        io = MagicMock()
+        repo = GitRepo(io, None, None, models=[self.GPT35, Model("gpt-4")])
+
+        self.assertIsNone(repo.get_commit_message("dummy diff", "dummy context"))
+        io.tool_error.assert_called_once_with("Failed to generate commit message!")
+
+    @patch("aider.models.Model.simple_send_with_retries")
     def test_get_commit_message_strip_quotes(self, mock_send):
         mock_send.return_value = '"a good commit message"'
 
