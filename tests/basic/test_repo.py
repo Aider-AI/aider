@@ -36,6 +36,35 @@ class TestRepo(unittest.TestCase):
             self.assertIn("index", diffs)
             self.assertIn("workingdir", diffs)
 
+    def test_get_staged_diffs_empty_repo(self):
+        with GitTemporaryDirectory():
+            repo = git.Repo()
+
+            fname = Path("foo.txt")
+            fname.write_text("index\n")
+            repo.git.add(str(fname))
+            fname.write_text("workingdir\n")
+
+            git_repo = GitRepo(InputOutput(), None, ".")
+            self.assertTrue(git_repo.has_staged_changes())
+            diffs = git_repo.get_staged_diffs()
+            self.assertIn("index", diffs)
+            self.assertNotIn("workingdir", diffs)
+
+    def test_has_staged_changes_false_when_only_unstaged(self):
+        with GitTemporaryDirectory():
+            repo = git.Repo()
+            fname = Path("foo.txt")
+            fname.write_text("v1\n")
+            repo.git.add(str(fname))
+            repo.git.commit("-m", "initial")
+
+            fname.write_text("v2\n")
+            Path("untracked.txt").write_text("new\n")
+
+            git_repo = GitRepo(InputOutput(), None, ".")
+            self.assertFalse(git_repo.has_staged_changes())
+
     def test_diffs_nonempty_repo(self):
         with GitTemporaryDirectory():
             repo = git.Repo()

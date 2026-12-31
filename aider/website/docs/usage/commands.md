@@ -28,6 +28,7 @@ cog.out(get_help_md())
 | **/clear** | Clear the chat history |
 | **/code** | Ask for changes to your code. If no prompt provided, switches to code mode. |
 | **/commit** | Commit edits to the repo made outside the chat (commit message optional) |
+| **/commit-staged** | Commit only the staged changes, leaving unstaged changes untouched (message optional) |
 | **/context** | Enter context mode to see surrounding code context. If no prompt provided, switches to context mode. |
 | **/copy** | Copy the last assistant message to the clipboard |
 | **/copy-context** | Copy the current chat context as markdown, suitable to paste into a web UI |

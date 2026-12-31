@@ -353,6 +353,25 @@ class Commands:
         commit_message = args.strip() if args else None
         self.coder.repo.commit(message=commit_message, coder=self.coder)
 
+    def cmd_commit_staged(self, args=None):
+        "Commit only the staged changes, leaving unstaged changes untouched (message optional)"
+        try:
+            self.raw_cmd_commit_staged(args)
+        except ANY_GIT_ERROR as err:
+            self.io.tool_error(f"Unable to complete commit: {err}")
+
+    def raw_cmd_commit_staged(self, args=None):
+        if not self.coder.repo:
+            self.io.tool_error("No git repository found.")
+            return
+
+        if not self.coder.repo.has_staged_changes():
+            self.io.tool_warning("No staged changes to commit.")
+            return
+
+        commit_message = args.strip() if args else None
+        self.coder.repo.commit(message=commit_message, coder=self.coder, staged_only=True)
+
     def cmd_lint(self, args="", fnames=None):
         "Lint and fix in-chat files or all dirty files if none in chat"
 
