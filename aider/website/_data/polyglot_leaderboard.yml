@@ -1,3 +1,29 @@
+- dirname: 2027-01-01-lyzbot-deepseek-flash
+  test_cases: 225
+  model: deepseek-flash (lyzbot agentic harness)
+  edit_format: agent
+  commit_hash: 0.6.3
+  pass_rate_1: 96.9
+  pass_rate_2: 100.0
+  pass_num_1: 218
+  pass_num_2: 225
+  percent_cases_well_formed: 100.0
+  error_outputs: 0
+  num_malformed_responses: 0
+  num_with_malformed_responses: 0
+  user_asks: 0
+  lazy_comments: 0
+  syntax_errors: 0
+  indentation_errors: 0
+  exhausted_context_windows: 0
+  test_timeouts: 0
+  total_tests: 225
+  command: lyzbot chat (agentic harness; runs the tests itself during the turn)
+  date: 2027-01-01
+  versions: 0.6.3
+  seconds_per_case: 27.1
+  total_cost: 0.0000
+  notes: community submission; agentic run (pass@1 is not comparable with aider single-edit rows); no test files modified
 - dirname: 2025-02-25-20-23-07--gemini-pro
   test_cases: 225
   model: Gemini 2.0 Pro exp-02-05
