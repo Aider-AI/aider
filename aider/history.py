@@ -66,25 +66,10 @@ class ChatSummary:
         # Split head and tail
         tail = messages[split_index:]
 
-        # Only size the head once
-        sized_head = sized[:split_index]
-
-        # Precompute token limit (fallback to 4096 if undefined)
-        model_max_input_tokens = self.models[0].info.get("max_input_tokens") or 4096
-        model_max_input_tokens -= 512  # reserve buffer for safety
-
-        keep = []
-        total = 0
-
-        # Iterate in original order, summing tokens until limit
-        for tokens, msg in sized_head:
-            total += tokens
-            if total > model_max_input_tokens:
-                break
-            keep.append(msg)
-        # No need to reverse lists back and forth
-
-        summary = self.summarize_all(keep)
+        # Summarize the whole head. summarize_all chunks it to fit the
+        # summarizer model's input limit instead of dropping the messages
+        # that do not fit in a single call.
+        summary = self.summarize_all(messages[:split_index])
 
         # If the combined summary and tail still fits, return directly
         summary_tokens = self.token_count(summary)
@@ -95,7 +80,40 @@ class ChatSummary:
         # Otherwise recurse with increased depth
         return self.summarize_real(summary + tail, depth + 1)
 
-    def summarize_all(self, messages):
+    def summarize_all(self, messages, _depth=0):
+        # Precompute token limit (fallback to 4096 if undefined)
+        model_max_input_tokens = (self.models[0].info or {}).get("max_input_tokens") or 4096
+        # Reserve a buffer for the prompt and safety margin. Keep the
+        # budget positive so chunking always makes progress, even for a
+        # model whose context is smaller than the reserve.
+        budget = max(model_max_input_tokens - 512, 1)
+
+        sized = self.tokenize(messages)
+        total = sum(tokens for tokens, _msg in sized)
+        if total > budget and len(messages) > 1 and _depth < 3:
+            # The messages do not fit in one summarizer call. Split them
+            # into consecutive chunks that do, summarize each chunk, then
+            # merge the chunk summaries. Every message is summarized;
+            # none is silently dropped.
+            chunks = []
+            chunk = []
+            chunk_tokens = 0
+            for tokens, msg in sized:
+                if chunk and chunk_tokens + tokens > budget:
+                    chunks.append(chunk)
+                    chunk = []
+                    chunk_tokens = 0
+                chunk.append(msg)
+                chunk_tokens += tokens
+            if chunk:
+                chunks.append(chunk)
+
+            if len(chunks) > 1:
+                summaries = []
+                for chunk in chunks:
+                    summaries.extend(self.summarize_all(chunk, _depth + 1))
+                return self.summarize_all(summaries, _depth + 1)
+
         content = ""
         for msg in messages:
             role = msg["role"].upper()
