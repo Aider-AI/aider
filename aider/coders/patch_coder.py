@@ -553,6 +553,11 @@ class PatchCoder(Coder):
         if not edits:
             return
 
+        # --dry-run must not mutate the filesystem. io.write_text() already
+        # honours dry_run, but mkdir/unlink below bypass it, so guard them
+        # (and the writes) explicitly. Validation still runs.
+        dry_run = getattr(self, "dry_run", False) or getattr(self.io, "dry_run", False)
+
         # Group edits by original path? Not strictly needed if processed sequentially.
 
         # Edits are now List[Tuple[str, PatchAction]]
@@ -572,12 +577,14 @@ class PatchCoder(Coder):
                         raise DiffError(f"ADD change for {action.path} has no content")
 
                     self.io.tool_output(f"Adding {action.path}")
-                    path_obj.parent.mkdir(parents=True, exist_ok=True)
+                    if not dry_run:
+                        path_obj.parent.mkdir(parents=True, exist_ok=True)
                     # Ensure single trailing newline, matching reference behavior
                     content_to_write = action.new_content
                     if not content_to_write.endswith("\n"):
                         content_to_write += "\n"
-                    self.io.write_text(full_path, content_to_write)
+                    if not dry_run:
+                        self.io.write_text(full_path, content_to_write)
 
                 elif action.type == ActionType.DELETE:
                     self.io.tool_output(f"Deleting {action.path}")
@@ -585,7 +592,7 @@ class PatchCoder(Coder):
                         self.io.tool_warning(
                             f"DELETE Warning: File not found, skipping: {action.path}"
                         )
-                    else:
+                    elif not dry_run:
                         path_obj.unlink()
 
                 elif action.type == ActionType.UPDATE:
@@ -618,13 +625,15 @@ class PatchCoder(Coder):
                     else:
                         self.io.tool_output(f"Updating {action.path}")
 
-                    # Ensure parent directory exists for target
-                    target_path_obj.parent.mkdir(parents=True, exist_ok=True)
-                    self.io.write_text(target_full_path, new_content)
+                    if not dry_run:
+                        # Ensure parent directory exists for target
+                        target_path_obj.parent.mkdir(parents=True, exist_ok=True)
+                        self.io.write_text(target_full_path, new_content)
 
-                    # Remove original file *after* successful write to new location if moved
-                    if action.move_path and full_path != target_full_path:
-                        path_obj.unlink()
+                        # Remove original file *after* successful write to new
+                        # location if moved
+                        if action.move_path and full_path != target_full_path:
+                            path_obj.unlink()
 
                 else:
                     # Should not happen
