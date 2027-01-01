@@ -1,3 +1,4 @@
+import re
 from unittest import TestCase, mock
 
 from aider.history import ChatSummary
@@ -79,6 +80,75 @@ class TestChatSummary(TestCase):
         self.assertGreater(len(result), 0)
         self.assertLess(len(result), len(messages))
         self.assertEqual(result[0]["content"], "Summary")
+
+    def make_marker_summarizer(self, max_input_tokens=612):
+        # Budget inside summarize_all is max_input_tokens - 512 = 100 tokens.
+        sent = []
+
+        def fake_send(messages):
+            content = messages[-1]["content"]
+            sent.append(content)
+            markers = sorted(set(re.findall(r"MARK\d+", content)), key=lambda m: int(m[4:]))
+            return "summary " + " ".join(markers)
+
+        model = mock.Mock(spec=Model)
+        model.name = "fake"
+        model.token_count = count
+        model.info = {"max_input_tokens": max_input_tokens}
+        model.simple_send_with_retries = mock.Mock(side_effect=fake_send)
+        return ChatSummary(model, max_tokens=100), sent
+
+    def test_summarize_does_not_drop_middle_of_long_head(self):
+        chat_summary, sent = self.make_marker_summarizer()
+        messages = []
+        for i in range(40):
+            messages.append({"role": "user", "content": f"MARK{i} " + " ".join(["filler"] * 9)})
+            messages.append(
+                {"role": "assistant", "content": f"MARK{i} " + " ".join(["filler"] * 9)}
+            )
+        messages.append({"role": "user", "content": "tail question"})
+        messages.append({"role": "assistant", "content": "tail answer"})
+
+        result = chat_summary.summarize(messages)
+
+        seen = set()
+        for payload in sent:
+            seen.update(re.findall(r"MARK\d+", payload))
+        in_result = set()
+        for msg in result:
+            in_result.update(re.findall(r"MARK\d+", msg["content"]))
+        dropped = [f"MARK{i}" for i in range(40) if f"MARK{i}" not in seen | in_result]
+        self.assertEqual(dropped, [])
+        # The recent tail is still preserved verbatim.
+        self.assertEqual(result[-2:], messages[-2:])
+
+    def test_summarize_all_chunks_oversized_input_in_order(self):
+        chat_summary, sent = self.make_marker_summarizer()
+        messages = [
+            {"role": "user", "content": f"MARK{i} " + " ".join(["filler"] * 29)} for i in range(10)
+        ]
+
+        summary = chat_summary.summarize_all(messages)
+
+        self.assertGreater(len(sent), 1)
+        # Every chunk payload fits the 100-token budget, and the final
+        # merge payload carries the chunk summaries in original order.
+        for payload in sent[:-1]:
+            self.assertLessEqual(len(payload.split()), 130)
+        merged = re.findall(r"MARK\d+", sent[-1])
+        self.assertEqual(merged, [f"MARK{i}" for i in range(10)])
+        self.assertIn("MARK0", summary[0]["content"])
+        self.assertIn("MARK9", summary[0]["content"])
+
+    def test_summarize_all_single_oversized_message_still_sent(self):
+        chat_summary, sent = self.make_marker_summarizer()
+        messages = [{"role": "user", "content": "MARK0 " + " ".join(["filler"] * 500)}]
+
+        summary = chat_summary.summarize_all(messages)
+
+        self.assertEqual(len(sent), 1)
+        self.assertIn("MARK0", sent[0])
+        self.assertIn("MARK0", summary[0]["content"])
 
     def test_fallback_to_second_model(self):
         mock_model1 = mock.Mock(spec=Model)
