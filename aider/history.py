@@ -81,6 +81,9 @@ class ChatSummary:
         return self.summarize_real(summary + tail, depth + 1)
 
     def summarize_all(self, messages, _depth=0):
+        if not messages:
+            return []
+
         # Precompute token limit (fallback to 4096 if undefined)
         model_max_input_tokens = (self.models[0].info or {}).get("max_input_tokens") or 4096
         # Reserve a buffer for the prompt and safety margin. Keep the
