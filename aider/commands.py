@@ -48,6 +48,7 @@ class Commands:
             verbose=self.verbose,
             editor=self.editor,
             original_read_only_fnames=self.original_read_only_fnames,
+            show_model_warnings=self.show_model_warnings,
         )
 
     def __init__(
@@ -63,12 +64,14 @@ class Commands:
         verbose=False,
         editor=None,
         original_read_only_fnames=None,
+        show_model_warnings=True,
     ):
         self.io = io
         self.coder = coder
         self.parser = parser
         self.args = args
         self.verbose = verbose
+        self.show_model_warnings = show_model_warnings
 
         self.verify_ssl = verify_ssl
         if voice_language == "auto":
@@ -98,7 +101,8 @@ class Commands:
             editor_model=self.coder.main_model.editor_model.name,
             weak_model=self.coder.main_model.weak_model.name,
         )
-        models.sanity_check_models(self.io, model)
+        if self.show_model_warnings:
+            models.sanity_check_models(self.io, model)
 
         # Check if the current edit format is the default for the old model
         old_model_edit_format = self.coder.main_model.edit_format
@@ -120,7 +124,8 @@ class Commands:
             editor_model=model_name,
             weak_model=self.coder.main_model.weak_model.name,
         )
-        models.sanity_check_models(self.io, model)
+        if self.show_model_warnings:
+            models.sanity_check_models(self.io, model)
         raise SwitchCoder(main_model=model)
 
     def cmd_weak_model(self, args):
@@ -132,7 +137,8 @@ class Commands:
             editor_model=self.coder.main_model.editor_model.name,
             weak_model=model_name,
         )
-        models.sanity_check_models(self.io, model)
+        if self.show_model_warnings:
+            models.sanity_check_models(self.io, model)
         raise SwitchCoder(main_model=model)
 
     def cmd_chat_mode(self, args):

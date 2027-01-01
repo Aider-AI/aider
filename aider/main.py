@@ -944,6 +944,7 @@ def main(argv=None, input=None, output=None, force_git_root=None, return_coder=F
         verbose=args.verbose,
         editor=args.editor,
         original_read_only_fnames=read_only_fnames,
+        show_model_warnings=args.show_model_warnings,
     )
 
     summarizer = ChatSummary(
@@ -1004,6 +1005,7 @@ def main(argv=None, input=None, output=None, force_git_root=None, return_coder=F
             auto_copy_context=args.copy_paste,
             auto_accept_architect=args.auto_accept_architect,
             add_gitignore_files=args.add_gitignore_files,
+            show_model_warnings=args.show_model_warnings,
         )
     except UnknownEditFormat as err:
         io.tool_error(str(err))
