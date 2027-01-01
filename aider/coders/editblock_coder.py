@@ -47,6 +47,7 @@ class EditBlockCoder(Coder):
             path, original, updated = edit
             full_path = self.abs_root_path(path)
             new_content = None
+            content = None
 
             if Path(full_path).exists():
                 content = self.io.read_text(full_path)
@@ -63,6 +64,14 @@ class EditBlockCoder(Coder):
                     if new_content:
                         path = self.get_rel_fname(full_path)
                         break
+
+            # An edit that leaves the file unchanged (identical SEARCH and
+            # REPLACE text) is not an edit: do not rewrite the file, and keep
+            # it out of the dry-run result so the caller does not report it as
+            # applied or feed "no edits" feedback back to the model.
+            if new_content and new_content == content:
+                passed.append(edit)
+                continue
 
             updated_edits.append((path, original, updated))
 

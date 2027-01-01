@@ -438,6 +438,37 @@ new
         content = Path(file1).read_text(encoding="utf-8")
         self.assertEqual(content, orig_content)
 
+    def test_identical_search_replace_is_noop(self):
+        # Regression test for #6210: identical SEARCH/REPLACE text must not
+        # rewrite the file or be reported as an applied edit.
+        with ChdirTemporaryDirectory():
+            fname = Path("noop.py")
+            fname.write_text("one\ntwo\nthree\n", encoding="utf-8")
+            mtime = fname.stat().st_mtime_ns
+
+            coder = Coder.create(
+                self.GPT35, "diff", io=InputOutput(), fnames=[str(fname)]
+            )
+
+            def mock_send(*args, **kwargs):
+                coder.partial_response_content = """
+noop.py
+<<<<<<< SEARCH
+two
+=======
+two
+>>>>>>> REPLACE
+"""
+                coder.partial_response_function_call = dict()
+                return []
+
+            coder.send = mock_send
+            coder.run(with_message="hi")
+
+            self.assertEqual(fname.read_text(encoding="utf-8"), "one\ntwo\nthree\n")
+            self.assertEqual(fname.stat().st_mtime_ns, mtime)
+            self.assertEqual(coder.aider_edited_files, set())
+
     def test_find_original_update_blocks_mupltiple_same_file(self):
         edit = """
 Here's the change:
